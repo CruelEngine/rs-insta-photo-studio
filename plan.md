@@ -249,10 +249,10 @@ Each task below is independent, verifiable on its own, and committed separately 
 4. **Commit** — stage and commit the completed task with a clear commit message before starting the next task.
 
 ### Phase 1A — Foundation & Rendering Core
-- [ ] **Task 0: Initialize Git Baseline**
+- [x] **Task 0: Initialize Git Baseline**
   * Initialize `git` and create the baseline commit containing `plan.md`.
   * *Verify & Commit:* `git init && git add plan.md && git commit -m "docs: add project architecture and phase 1 task plan"`
-- [ ] **Task 1: Monorepo & Toolchain Scaffold**
+- [x] **Task 1: Monorepo & Toolchain Scaffold**
   * Create `.gitignore`, root `Cargo.toml`, `package.json`, and `justfile`.
   * Scaffold minimal `crates/engine-core`, `crates/engine-wasm`, and `apps/web` (Vite + React + TS + Tailwind + `vite-plugin-wasm` + `vite-plugin-top-level-await`) with a WASM smoke check.
   * *Verify:* `cargo check --workspace` && `npm install` && `npm run build:wasm:dev` && `npm run dev`

@@ -1,0 +1,15 @@
+{
+  "name": "scrl-studio",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "build:wasm": "wasm-pack build crates/engine-wasm --target web --out-dir ../../apps/web/src/wasm-pkg",
+    "build:wasm:dev": "wasm-pack build crates/engine-wasm --dev --target web --out-dir ../../apps/web/src/wasm-pkg",
+    "dev": "npm --workspace=apps/web run dev",
+    "build": "npm run build:wasm && npm --workspace=apps/web run build",
+    "test:rust": "cargo test --workspace",
+    "check:rust": "cargo check --workspace"
+  }
+}

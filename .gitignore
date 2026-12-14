@@ -1,0 +1,16 @@
+# Rust / WASM
+/target/
+crates/*/pkg/
+apps/web/src/wasm-pkg/
+
+# Node / Web
+node_modules/
+apps/*/node_modules/
+apps/*/dist/
+.vite/
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
