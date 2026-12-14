@@ -256,7 +256,7 @@ Each task below is independent, verifiable on its own, and committed separately 
   * Create `.gitignore`, root `Cargo.toml`, `package.json`, and `justfile`.
   * Scaffold minimal `crates/engine-core`, `crates/engine-wasm`, and `apps/web` (Vite + React + TS + Tailwind + `vite-plugin-wasm` + `vite-plugin-top-level-await`) with a WASM smoke check.
   * *Verify:* `cargo check --workspace` && `npm install` && `npm run build:wasm:dev` && `npm run dev`
-- [ ] **Task 2: 2D Orthographic Camera & OBB Transform Math (`engine-core`)**
+- [x] **Task 2: 2D Orthographic Camera & OBB Transform Math (`engine-core`)**
   * Implement `camera.rs` (pan, cursor-centered zoom, `fit_bounds`, inertia, `view_proj_matrix`, `css_overlay_transform`) and `transform.rs` (`Transform2D`, `Aabb`, `HandleKind`, rotated OBB hit-testing) + unit tests.
   * *Verify:* `cargo test -p engine-core`
 - [ ] **Task 3: Scene Graph & Template Schema (`engine-core`)**
