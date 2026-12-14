@@ -11,6 +11,7 @@ export function CanvasViewport() {
   const ready = useEditorStore((s) => s.ready);
   const registerAsset = useEditorStore((s) => s.registerAsset);
   const [dragOver, setDragOver] = useState(false);
+  const [cursor, setCursor] = useState<string>("grab");
 
   useRenderLoop();
 
@@ -94,21 +95,32 @@ export function CanvasViewport() {
     >
       <canvas
         ref={canvasRef}
-        className="w-full h-full block touch-none cursor-grab active:cursor-grabbing"
+        style={{ cursor }}
+        className="w-full h-full block touch-none"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           const { x, y } = toLocalCoords(e.clientX, e.clientY);
           engineRef.current?.on_pointer_down(e.pointerId, x, y, e.button, performance.now());
+          if (engineRef.current) {
+            setCursor(engineRef.current.cursor_for_point(x, y));
+          }
         }}
         onPointerMove={(e) => {
           const { x, y } = toLocalCoords(e.clientX, e.clientY);
           engineRef.current?.on_pointer_move(e.pointerId, x, y, performance.now());
+          if (engineRef.current) {
+            setCursor(engineRef.current.cursor_for_point(x, y));
+          }
         }}
         onPointerUp={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
           engineRef.current?.on_pointer_up(e.pointerId);
+          const { x, y } = toLocalCoords(e.clientX, e.clientY);
+          if (engineRef.current) {
+            setCursor(engineRef.current.cursor_for_point(x, y));
+          }
         }}
         onPointerCancel={(e) => {
           engineRef.current?.on_pointer_cancel(e.pointerId);

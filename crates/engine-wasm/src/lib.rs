@@ -113,9 +113,10 @@ impl CanvasEngine {
         }
 
         if self.dirty_render {
+            let guides = self.input.active_guide_segments();
             let _ = self
                 .renderer
-                .render_viewport(&self.scene, &self.camera, self.selected, &[]);
+                .render_viewport(&self.scene, &self.camera, self.selected, &guides);
             self.dirty_render = false;
         }
 
@@ -280,15 +281,25 @@ impl CanvasEngine {
     }
 
     pub fn on_key_down(&mut self, key: &str) {
-        if key == " " {
-            self.input.space_held = true;
+        match key {
+            " " => self.input.space_held = true,
+            "Shift" => self.input.shift_held = true,
+            _ => {}
         }
     }
 
     pub fn on_key_up(&mut self, key: &str) {
-        if key == " " {
-            self.input.space_held = false;
+        match key {
+            " " => self.input.space_held = false,
+            "Shift" => self.input.shift_held = false,
+            _ => {}
         }
+    }
+
+    pub fn cursor_for_point(&self, x: f32, y: f32) -> String {
+        self.input
+            .cursor_for_point(Vec2::new(x, y), &self.camera, &self.scene, self.selected)
+            .to_string()
     }
 
     pub fn set_slide_count(&mut self, count: u32) {

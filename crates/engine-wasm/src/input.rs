@@ -1,13 +1,30 @@
 use std::collections::BTreeMap;
 
-use engine_core::{Camera2D, NodeId, Scene};
+use engine_core::{
+    Camera2D, GuideSegment, HandleKind, NodeId, Scene, SnapEngine, SnapGuide, Transform2D,
+};
 use glam::Vec2;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DragMode {
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum DragModeState {
+    #[default]
     None,
     PanCanvas,
-    MoveNode(NodeId),
+    MoveNode {
+        id: NodeId,
+        grab_offset_world: Vec2,
+    },
+    ResizeNode {
+        id: NodeId,
+        handle: HandleKind,
+        initial_transform: Transform2D,
+        anchor_world: Vec2,
+    },
+    RotateNode {
+        id: NodeId,
+        start_pointer_angle: f32,
+        start_rotation: f32,
+    },
 }
 
 /// Normalizes mouse, wheel, and multi-touch pointer events into camera & node gestures.
@@ -16,21 +33,57 @@ pub struct InputController {
     pub pointers: BTreeMap<i32, Vec2>,
     pub drag_mode: DragModeState,
     pub space_held: bool,
+    pub shift_held: bool,
+    pub snapper: SnapEngine,
+    pub active_guides: Vec<SnapGuide>,
     pub last_pan_delta: Vec2,
     pub last_move_dt_secs: f32,
     pub last_event_ms: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DragModeState {
-    #[default]
-    None,
-    PanCanvas,
-    MoveNode(NodeId),
-}
-
 impl InputController {
-    /// Returns `(dirty_render, dirty_ui, selected_node)`.
+    pub fn active_guide_segments(&self) -> Vec<GuideSegment> {
+        self.active_guides
+            .iter()
+            .map(|g| g.to_guide_segment())
+            .collect()
+    }
+
+    pub fn cursor_for_point(
+        &self,
+        screen_pos: Vec2,
+        camera: &Camera2D,
+        scene: &Scene,
+        selected: Option<NodeId>,
+    ) -> &'static str {
+        if self.space_held || matches!(self.drag_mode, DragModeState::PanCanvas) {
+            return "grabbing";
+        }
+        let world_pos = camera.screen_to_world(screen_pos);
+        if let Some(sel_id) = selected {
+            if let Some(node) = scene.nodes.get(sel_id) {
+                if !node.locked && node.visible {
+                    if let Some(handle) =
+                        node.transform.hit_test_handle(world_pos, camera.zoom, 12.0)
+                    {
+                        return match handle {
+                            HandleKind::Rotate => "crosshair",
+                            HandleKind::TopLeft | HandleKind::BottomRight => "nwse-resize",
+                            HandleKind::TopRight | HandleKind::BottomLeft => "nesw-resize",
+                            HandleKind::Left | HandleKind::Right => "ew-resize",
+                            HandleKind::Top | HandleKind::Bottom => "ns-resize",
+                        };
+                    }
+                }
+            }
+        }
+        if scene.hit_test(world_pos).is_some() {
+            return "move";
+        }
+        "grab"
+    }
+
+    /// Returns `(dirty_render, dirty_ui)`.
     pub fn on_pointer_down(
         &mut self,
         pointer_id: i32,
@@ -45,24 +98,63 @@ impl InputController {
         camera.velocity = Vec2::ZERO;
         self.last_pan_delta = Vec2::ZERO;
         self.last_event_ms = now_ms;
+        self.active_guides.clear();
 
-        // Two or more active fingers always switch to pinch-zoom + pan gesture
         if self.pointers.len() >= 2 {
             self.drag_mode = DragModeState::PanCanvas;
             return (true, false);
         }
 
-        // Middle click (button 1) or Spacebar held forces canvas pan
         if button == 1 || self.space_held {
             self.drag_mode = DragModeState::PanCanvas;
             return (false, false);
         }
 
         let world_pos = camera.screen_to_world(screen_pos);
+
+        // First check active selection handles so resize/rotate knobs win over OBB body
+        if let Some(sel_id) = *selected {
+            if let Some(node) = scene.nodes.get(sel_id) {
+                if !node.locked && node.visible {
+                    if let Some(handle) =
+                        node.transform.hit_test_handle(world_pos, camera.zoom, 12.0)
+                    {
+                        if handle == HandleKind::Rotate {
+                            let angle = (world_pos.y - node.transform.position.y)
+                                .atan2(world_pos.x - node.transform.position.x);
+                            self.drag_mode = DragModeState::RotateNode {
+                                id: sel_id,
+                                start_pointer_angle: angle,
+                                start_rotation: node.transform.rotation_rad,
+                            };
+                        } else {
+                            let anchor_world =
+                                node.transform.local_to_world(-handle.local_anchor());
+                            self.drag_mode = DragModeState::ResizeNode {
+                                id: sel_id,
+                                handle,
+                                initial_transform: node.transform,
+                                anchor_world,
+                            };
+                        }
+                        return (true, false);
+                    }
+                }
+            }
+        }
+
         if let Some(hit_id) = scene.hit_test(world_pos) {
             let changed = *selected != Some(hit_id);
             *selected = Some(hit_id);
-            self.drag_mode = DragModeState::MoveNode(hit_id);
+            let node_pos = scene
+                .nodes
+                .get(hit_id)
+                .map(|n| n.transform.position)
+                .unwrap_or(world_pos);
+            self.drag_mode = DragModeState::MoveNode {
+                id: hit_id,
+                grab_offset_world: world_pos - node_pos,
+            };
             return (true, changed);
         }
 
@@ -89,7 +181,6 @@ impl InputController {
         self.last_move_dt_secs = dt;
 
         if self.pointers.len() >= 2 {
-            // Snapshot two primary touch points before updating
             let ids: Vec<i32> = self.pointers.keys().copied().take(2).collect();
             let old_a = self.pointers[&ids[0]];
             let old_b = self.pointers[&ids[1]];
@@ -110,6 +201,7 @@ impl InputController {
 
         self.pointers.insert(pointer_id, screen_pos);
         let delta = screen_pos - prev_pos;
+        let world_pos = camera.screen_to_world(screen_pos);
 
         match self.drag_mode {
             DragModeState::PanCanvas => {
@@ -117,14 +209,103 @@ impl InputController {
                 self.last_pan_delta = delta;
                 true
             }
-            DragModeState::MoveNode(id) => {
-                let world_delta = delta / camera.zoom;
-                if let Some(node) = scene.get_mut(id) {
-                    node.transform.position += world_delta;
-                    true
+            DragModeState::MoveNode {
+                id,
+                grab_offset_world,
+            } => {
+                let Some(current_t) = scene.get(id).map(|n| n.transform) else {
+                    return false;
+                };
+                let proposed_pos = world_pos - grab_offset_world;
+                if self.shift_held {
+                    self.active_guides.clear();
+                    if let Some(node) = scene.get_mut(id) {
+                        node.transform.position = proposed_pos;
+                    }
                 } else {
-                    false
+                    let (snapped_pos, guides) =
+                        self.snapper
+                            .snap_move(id, proposed_pos, &current_t, scene, camera.zoom);
+                    self.active_guides = guides;
+                    if let Some(node) = scene.get_mut(id) {
+                        node.transform.position = snapped_pos;
+                    }
                 }
+                true
+            }
+            DragModeState::ResizeNode {
+                id,
+                handle,
+                initial_transform,
+                anchor_world,
+            } => {
+                self.active_guides.clear();
+                let initial_size = initial_transform.effective_size().max(Vec2::splat(24.0));
+                let d = world_pos - anchor_world;
+                let (sin, cos) = initial_transform.rotation_rad.sin_cos();
+                let local_d = Vec2::new(d.x * cos + d.y * sin, -d.x * sin + d.y * cos);
+
+                let anchor_norm = handle.local_anchor();
+                let opp_norm = -anchor_norm;
+
+                let mut new_w = initial_size.x;
+                let mut new_h = initial_size.y;
+                if anchor_norm.x.abs() > 0.1 {
+                    new_w = (local_d.x * anchor_norm.x.signum()).max(24.0);
+                }
+                if anchor_norm.y.abs() > 0.1 {
+                    new_h = (local_d.y * anchor_norm.y.signum()).max(24.0);
+                }
+
+                // Corner handles preserve aspect ratio unless Shift is held
+                if handle.is_corner() && !self.shift_held {
+                    let min_scale = 24.0 / initial_size.x.min(initial_size.y);
+                    let scale = (new_w / initial_size.x)
+                        .max(new_h / initial_size.y)
+                        .max(min_scale);
+                    new_w = initial_size.x * scale;
+                    new_h = initial_size.y * scale;
+                }
+
+                let local_center_offset = -opp_norm * Vec2::new(new_w, new_h);
+                let world_center_offset = Vec2::new(
+                    local_center_offset.x * cos - local_center_offset.y * sin,
+                    local_center_offset.x * sin + local_center_offset.y * cos,
+                );
+
+                if let Some(node) = scene.get_mut(id) {
+                    node.transform.position = anchor_world + world_center_offset;
+                    node.transform.size = Vec2::new(new_w, new_h);
+                    node.transform.scale = Vec2::ONE;
+                }
+                true
+            }
+            DragModeState::RotateNode {
+                id,
+                start_pointer_angle,
+                start_rotation,
+            } => {
+                self.active_guides.clear();
+                let Some(node) = scene.get_mut(id) else {
+                    return false;
+                };
+                let cur_angle = (world_pos.y - node.transform.position.y)
+                    .atan2(world_pos.x - node.transform.position.x);
+                let mut rot = start_rotation + (cur_angle - start_pointer_angle);
+
+                // Snap to 15deg steps when Shift is held, or softly snap to 90deg multiples within 3deg
+                if self.shift_held {
+                    let step = 15.0_f32.to_radians();
+                    rot = (rot / step).round() * step;
+                } else {
+                    let cardinal = 90.0_f32.to_radians();
+                    let nearest = (rot / cardinal).round() * cardinal;
+                    if (rot - nearest).abs() < 3.0_f32.to_radians() {
+                        rot = nearest;
+                    }
+                }
+                node.transform.rotation_rad = rot;
+                true
             }
             DragModeState::None => false,
         }
@@ -134,14 +315,19 @@ impl InputController {
         self.pointers.remove(&pointer_id);
 
         if self.pointers.is_empty() {
-            if self.drag_mode == DragModeState::PanCanvas && self.last_pan_delta.length_squared() > 2.0 {
+            let had_guides = !self.active_guides.is_empty();
+            self.active_guides.clear();
+
+            if self.drag_mode == DragModeState::PanCanvas
+                && self.last_pan_delta.length_squared() > 2.0
+            {
                 let dt = self.last_move_dt_secs.clamp(0.008, 0.05);
                 let world_vel = -(self.last_pan_delta / camera.zoom) / dt;
                 camera.velocity = world_vel.clamp_length_max(4000.0);
             }
             self.drag_mode = DragModeState::None;
             self.last_pan_delta = Vec2::ZERO;
-            return camera.velocity.length_squared() > 1.0;
+            return had_guides || camera.velocity.length_squared() > 1.0;
         }
 
         false
@@ -150,6 +336,7 @@ impl InputController {
     pub fn on_pointer_cancel(&mut self, pointer_id: i32) {
         self.pointers.remove(&pointer_id);
         if self.pointers.is_empty() {
+            self.active_guides.clear();
             self.drag_mode = DragModeState::None;
             self.last_pan_delta = Vec2::ZERO;
         }
@@ -165,12 +352,10 @@ impl InputController {
     ) -> bool {
         camera.velocity = Vec2::ZERO;
         if ctrl_key || delta_x.abs() < 0.5 {
-            // Cursor-centered zoom (pinch-to-zoom on trackpad sends ctrl_key=true)
             let clamped = delta_y.clamp(-120.0, 120.0);
             let factor = (-clamped * 0.0025).exp();
             camera.zoom_at(cursor, factor);
         } else {
-            // Two-finger trackpad scroll pans smoothly
             camera.pan_by_screen_delta(Vec2::new(-delta_x, -delta_y));
         }
         true

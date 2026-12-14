@@ -272,7 +272,7 @@ Each task below is independent, verifiable on its own, and committed separately 
 ### Phase 1B — Manipulation, Snapping & History
 - [x] **Task 6: Dual-Resolution Image Loader & Photo Uploads**
   * Implement `loader.rs` (max `2048px` viewport proxy + original `Blob` retention) + drag-and-drop and `AssetDrawer` photo upload.
-- [ ] **Task 7: Interactive Transform Gizmos & Magnetic Snapping**
+- [x] **Task 7: Interactive Transform Gizmos & Magnetic Snapping**
   * Implement `snapping.rs` (6px screen-space threshold to slide seams/centers & sibling edges) + 8-point resize & rotate handle dragging.
 - [ ] **Task 8: Undo/Redo History Stack & Layer Management**
   * Implement `history.rs` (command-pattern Undo/Redo), keyboard shortcuts, dirty-flag UI polling (`bridge.rs` + `useEditorStore`), and Z-order/lock/visibility controls.

@@ -1,6 +1,7 @@
 pub mod camera;
 pub mod renderer;
 pub mod scene;
+pub mod snapping;
 pub mod transform;
 
 pub use camera::Camera2D;
@@ -9,6 +10,7 @@ pub use scene::{
     format_hex_color, parse_hex_color, AspectRatio, NodeContent, NodeId, PhotoAdjustments, Scene,
     SceneNode, TemplateDocument,
 };
+pub use snapping::{SnapEngine, SnapGuide, SnapOrientation};
 pub use transform::{Aabb, HandleKind, Transform2D};
 
 /// Returns basic engine metadata for smoke-testing the core + WASM bridge.
