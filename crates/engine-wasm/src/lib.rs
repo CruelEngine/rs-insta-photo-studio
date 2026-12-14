@@ -1,6 +1,9 @@
 pub mod input;
+pub mod loader;
 
-use engine_core::{AspectRatio, Camera2D, NodeId, Renderer, Scene};
+use engine_core::{
+    AspectRatio, Camera2D, NodeContent, NodeId, PhotoAdjustments, Renderer, Scene, Transform2D,
+};
 use glam::Vec2;
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -25,6 +28,8 @@ struct UiSnapshot {
     aspect_ratio: String,
     zoom_percent: u32,
     backend_name: String,
+    layer_count: usize,
+    has_selection: bool,
 }
 
 #[wasm_bindgen]
@@ -115,6 +120,117 @@ impl CanvasEngine {
         }
 
         animating
+    }
+
+    /// Uploads a downsampled RGBA proxy texture, places it at the drop point (or viewport center)
+    /// or inside a hovered Placeholder frame, and returns its Blake3 content hash.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_image_rgba(
+        &mut self,
+        name: &str,
+        rgba: &[u8],
+        proxy_width: u32,
+        proxy_height: u32,
+        natural_width: u32,
+        natural_height: u32,
+        drop_screen_x: Option<f32>,
+        drop_screen_y: Option<f32>,
+    ) -> Result<String, JsValue> {
+        let (hash, uploaded_w, uploaded_h) =
+            loader::prepare_and_upload_rgba(&mut self.renderer, rgba, proxy_width, proxy_height)
+                .map_err(|e| JsValue::from_str(&e))?;
+
+        let nat_w = natural_width.max(uploaded_w).max(1);
+        let nat_h = natural_height.max(uploaded_h).max(1);
+
+        let world_pos = match (drop_screen_x, drop_screen_y) {
+            (Some(x), Some(y)) => self.camera.screen_to_world(Vec2::new(x, y)),
+            _ => self.camera.pan,
+        };
+
+        // If dropped directly on an existing placeholder frame, fill it with cover-cropped image
+        if let Some(hit_id) = self.scene.hit_test(world_pos) {
+            if let Some(node) = self.scene.get_mut(hit_id) {
+                if matches!(node.content, NodeContent::Placeholder { .. }) {
+                    let frame_size = node.transform.effective_size();
+                    let crop_uv = loader::compute_cover_uv(
+                        nat_w as f32,
+                        nat_h as f32,
+                        frame_size.x,
+                        frame_size.y,
+                    );
+                    node.name = name.to_string();
+                    node.content = NodeContent::Image {
+                        texture_hash: hash.clone(),
+                        natural_width: nat_w,
+                        natural_height: nat_h,
+                        crop_uv,
+                    };
+                    self.selected = Some(hit_id);
+                    self.dirty_render = true;
+                    self.dirty_ui = true;
+                    return Ok(hash);
+                }
+            }
+        }
+
+        // Otherwise spawn a new image layer sized proportionally to the slide height
+        let target_h = (self.scene.slide_height * 0.55).clamp(240.0, 960.0);
+        let aspect = nat_w as f32 / nat_h as f32;
+        let (w, h) = if aspect >= 1.0 {
+            let max_w = self.scene.slide_width * 0.85;
+            let calc_h = max_w / aspect;
+            if calc_h <= target_h {
+                (max_w, calc_h)
+            } else {
+                (target_h * aspect, target_h)
+            }
+        } else {
+            (target_h * aspect, target_h)
+        };
+
+        let id = self.scene.add_node(
+            name,
+            Transform2D {
+                position: world_pos,
+                size: Vec2::new(w, h),
+                scale: Vec2::ONE,
+                rotation_rad: 0.0,
+            },
+            PhotoAdjustments::default(),
+            NodeContent::Image {
+                texture_hash: hash.clone(),
+                natural_width: nat_w,
+                natural_height: nat_h,
+                crop_uv: [0.0, 0.0, 1.0, 1.0],
+            },
+        );
+
+        self.selected = Some(id);
+        self.dirty_render = true;
+        self.dirty_ui = true;
+        Ok(hash)
+    }
+
+    /// Adds a blank "Drop Photo Here" placeholder frame at the current viewport center.
+    pub fn add_placeholder_frame(&mut self) {
+        let id = self.scene.add_node(
+            "Photo Frame",
+            Transform2D {
+                position: self.camera.pan,
+                size: Vec2::new(620.0, 820.0),
+                scale: Vec2::ONE,
+                rotation_rad: 0.0,
+            },
+            PhotoAdjustments::default(),
+            NodeContent::Placeholder {
+                label: "Drop Photo Here".into(),
+                fill_color: [0.85, 0.83, 0.79, 1.0],
+            },
+        );
+        self.selected = Some(id);
+        self.dirty_render = true;
+        self.dirty_ui = true;
     }
 
     pub fn on_pointer_down(&mut self, pointer_id: i32, x: f32, y: f32, button: i16, now_ms: f64) {
@@ -214,6 +330,8 @@ impl CanvasEngine {
             aspect_ratio: self.scene.aspect_ratio.label().to_string(),
             zoom_percent: (self.camera.zoom * 100.0).round().max(1.0) as u32,
             backend_name: self.renderer.backend_name.clone(),
+            layer_count: self.scene.z_order.len(),
+            has_selection: self.selected.is_some(),
         };
         serde_wasm_bindgen::to_value(&snapshot).unwrap_or(JsValue::UNDEFINED)
     }

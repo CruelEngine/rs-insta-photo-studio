@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useEngine } from "../engine/EngineProvider";
+import { uploadImageFileToEngine } from "../engine/imageLoader";
 import { useRenderLoop } from "../engine/useRenderLoop";
 import { useEditorStore } from "../store/useEditorStore";
 
@@ -8,6 +9,8 @@ export function CanvasViewport() {
   const { engineRef, initCanvas } = useEngine();
   const error = useEditorStore((s) => s.error);
   const ready = useEditorStore((s) => s.ready);
+  const registerAsset = useEditorStore((s) => s.registerAsset);
+  const [dragOver, setDragOver] = useState(false);
 
   useRenderLoop();
 
@@ -57,8 +60,38 @@ export function CanvasViewport() {
     return { x: clientX - rect.left, y: clientY - rect.top };
   };
 
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOver(false);
+    const engine = engineRef.current;
+    if (!engine) return;
+
+    const { x, y } = toLocalCoords(e.clientX, e.clientY);
+    const files = Array.from(e.dataTransfer.files).filter((f) =>
+      f.type.startsWith("image/")
+    );
+    for (let i = 0; i < files.length; i++) {
+      const offset = i * 24;
+      const asset = await uploadImageFileToEngine(
+        engine,
+        files[i],
+        x + offset,
+        y + offset
+      );
+      registerAsset(asset);
+    }
+  };
+
   return (
-    <div className="relative flex-1 w-full h-full overflow-hidden bg-zinc-950">
+    <div
+      className="relative flex-1 w-full h-full overflow-hidden bg-zinc-950"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!dragOver) setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={handleDrop}
+    >
       <canvas
         ref={canvasRef}
         className="w-full h-full block touch-none cursor-grab active:cursor-grabbing"
@@ -85,6 +118,14 @@ export function CanvasViewport() {
           engineRef.current?.on_wheel(x, y, e.deltaX, e.deltaY, e.ctrlKey || e.metaKey);
         }}
       />
+
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-3 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-500/10 flex items-center justify-center">
+          <span className="rounded-lg bg-zinc-900/90 px-4 py-2 text-xs font-medium text-blue-200 border border-blue-500/40">
+            Drop photo onto canvas or inside a frame
+          </span>
+        </div>
+      )}
 
       {!ready && !error && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">

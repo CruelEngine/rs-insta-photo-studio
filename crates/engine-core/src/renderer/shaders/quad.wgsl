@@ -24,7 +24,7 @@ struct InstanceInput {
     @location(7) color_tint: vec4<f32>,
     @location(8) adj_a: vec4<f32>, // exposure, contrast, saturation, warmth
     @location(9) adj_b: vec4<f32>, // vignette, grain, border_radius, opacity
-    @location(10) meta: vec4<f32>, // world_w, world_h, use_texture, is_placeholder
+    @location(10) quad_info: vec4<f32>, // world_w, world_h, use_texture, is_placeholder
 };
 
 struct VertexOutput {
@@ -34,7 +34,7 @@ struct VertexOutput {
     @location(2) color_tint: vec4<f32>,
     @location(3) adj_a: vec4<f32>,
     @location(4) adj_b: vec4<f32>,
-    @location(5) meta: vec4<f32>,
+    @location(5) quad_info: vec4<f32>,
 };
 
 @vertex
@@ -54,7 +54,7 @@ fn vs_main(vert: VertexInput, inst: InstanceInput) -> VertexOutput {
     out.color_tint = inst.color_tint;
     out.adj_a = inst.adj_a;
     out.adj_b = inst.adj_b;
-    out.meta = inst.meta;
+    out.quad_info = inst.quad_info;
     return out;
 }
 
@@ -74,15 +74,15 @@ fn hash12(p: vec2<f32>) -> f32 {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Sample & compute SDF derivatives in uniform control flow for WebGL2/WGSL compliance
     let sampled = textureSample(t_diffuse, s_diffuse, in.uv);
-    let world_size = max(in.meta.xy, vec2<f32>(1.0, 1.0));
+    let world_size = max(in.quad_info.xy, vec2<f32>(1.0, 1.0));
     let half_size = world_size * 0.5;
     let px_pos = in.local_pos * world_size;
     let radius = max(in.adj_b.z, 0.0);
     let sdf = rounded_box_sdf(px_pos, half_size, radius);
     let aa = max(fwidth(sdf), 0.75);
 
-    let use_tex = in.meta.z;
-    let is_placeholder = in.meta.w;
+    let use_tex = in.quad_info.z;
+    let is_placeholder = in.quad_info.w;
 
     var base = mix(in.color_tint, sampled * in.color_tint, step(0.5, use_tex));
 

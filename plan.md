@@ -270,7 +270,7 @@ Each task below is independent, verifiable on its own, and committed separately 
   * *Verify:* `npm run build:wasm:dev && npm run dev`
 
 ### Phase 1B — Manipulation, Snapping & History
-- [ ] **Task 6: Dual-Resolution Image Loader & Photo Uploads**
+- [x] **Task 6: Dual-Resolution Image Loader & Photo Uploads**
   * Implement `loader.rs` (max `2048px` viewport proxy + original `Blob` retention) + drag-and-drop and `AssetDrawer` photo upload.
 - [ ] **Task 7: Interactive Transform Gizmos & Magnetic Snapping**
   * Implement `snapping.rs` (6px screen-space threshold to slide seams/centers & sibling edges) + 8-point resize & rotate handle dragging.
