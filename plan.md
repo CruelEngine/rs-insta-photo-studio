@@ -259,7 +259,7 @@ Each task below is independent, verifiable on its own, and committed separately 
 - [x] **Task 2: 2D Orthographic Camera & OBB Transform Math (`engine-core`)**
   * Implement `camera.rs` (pan, cursor-centered zoom, `fit_bounds`, inertia, `view_proj_matrix`, `css_overlay_transform`) and `transform.rs` (`Transform2D`, `Aabb`, `HandleKind`, rotated OBB hit-testing) + unit tests.
   * *Verify:* `cargo test -p engine-core`
-- [ ] **Task 3: Scene Graph & Template Schema (`engine-core`)**
+- [x] **Task 3: Scene Graph & Template Schema (`engine-core`)**
   * Implement `scene.rs` (`SlotMap<NodeId, SceneNode>`, Z-order, `AspectRatio`, `PhotoAdjustments`, `NodeContent`, `hit_test`, JSON template loader matching Section 6) + unit tests.
   * *Verify:* `cargo test -p engine-core`
 - [ ] **Task 4: `wgpu` Renderer, WGSL Shaders & Texture Cache (`engine-core`)**

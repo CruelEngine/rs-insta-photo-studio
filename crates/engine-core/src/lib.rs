@@ -1,7 +1,12 @@
 pub mod camera;
+pub mod scene;
 pub mod transform;
 
 pub use camera::Camera2D;
+pub use scene::{
+    format_hex_color, parse_hex_color, AspectRatio, NodeContent, NodeId, PhotoAdjustments, Scene,
+    SceneNode, TemplateDocument,
+};
 pub use transform::{Aabb, HandleKind, Transform2D};
 
 /// Returns basic engine metadata for smoke-testing the core + WASM bridge.
