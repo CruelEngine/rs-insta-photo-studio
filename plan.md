@@ -265,7 +265,7 @@ Each task below is independent, verifiable on its own, and committed separately 
 - [x] **Task 4: `wgpu` Renderer, WGSL Shaders & Texture Cache (`engine-core`)**
   * Implement `renderer/` (`quad.wgsl`, `overlay.wgsl`, Blake3-deduplicated `TextureCache`, `Pipelines`, `Renderer`).
   * *Verify:* `cargo check --workspace`
-- [ ] **Task 5: WASM Bridge, Input/Gesture Machine & Canvas Viewport (`engine-wasm` + `apps/web`)**
+- [x] **Task 5: WASM Bridge, Input/Gesture Machine & Canvas Viewport (`engine-wasm` + `apps/web`)**
   * Implement `CanvasEngine` (`wgpu` WebGPU/WebGL2 init, resize/DPR, mouse/wheel/multi-touch pan & pinch zoom) + `EngineProvider`, `useRenderLoop`, `CanvasViewport`, and basic `Toolbar` (slide count & aspect ratio).
   * *Verify:* `npm run build:wasm:dev && npm run dev`
 

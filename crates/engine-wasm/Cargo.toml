@@ -9,5 +9,11 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 engine-core = { path = "../engine-core" }
+wgpu = { version = "25.0", default-features = false, features = ["wgsl", "webgl", "webgpu"] }
+glam = "0.34.3"
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
 console_error_panic_hook = "0.1"

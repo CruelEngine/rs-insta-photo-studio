@@ -48,16 +48,14 @@ impl Renderer {
         let backend_name = format!("{:?}", info.backend);
 
         let (device, queue) = adapter
-            .request_device(
-                &wgpu::DeviceDescriptor {
-                    label: Some("scrl-device"),
-                    required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                        .using_resolution(adapter.limits()),
-                    memory_hints: Default::default(),
-                },
-                None,
-            )
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("scrl-device"),
+                required_features: wgpu::Features::empty(),
+                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                    .using_resolution(adapter.limits()),
+                memory_hints: Default::default(),
+                trace: wgpu::Trace::Off,
+            })
             .await?;
 
         let caps = surface.get_capabilities(&adapter);
@@ -460,7 +458,7 @@ impl Renderer {
                 pass.set_bind_group(0, &self.pipelines.camera_bind_group, &[]);
                 pass.set_vertex_buffer(0, self.pipelines.quad_vertex_buffer.slice(..));
                 for (bg, buf, count) in &batch_buffers {
-                    pass.set_bind_group(1, bg, &[]);
+                    pass.set_bind_group(1, *bg, &[]);
                     pass.set_vertex_buffer(1, buf.slice(..));
                     pass.draw_indexed(0..6, 0, 0..*count);
                 }

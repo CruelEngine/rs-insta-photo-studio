@@ -174,7 +174,7 @@ impl Pipelines {
             layout: Some(&quad_layout),
             vertex: wgpu::VertexState {
                 module: &quad_shader,
-                entry_point: "vs_main",
+                entry_point: Some("vs_main"),
                 buffers: &[
                     wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<QuadVertex>() as wgpu::BufferAddress,
@@ -248,7 +248,7 @@ impl Pipelines {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &quad_shader,
-                entry_point: "fs_main",
+                entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: target_format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -279,7 +279,7 @@ impl Pipelines {
             layout: Some(&overlay_layout),
             vertex: wgpu::VertexState {
                 module: &overlay_shader,
-                entry_point: "vs_main",
+                entry_point: Some("vs_main"),
                 buffers: &[
                     wgpu::VertexBufferLayout {
                         array_stride: std::mem::size_of::<OverlayVertex>() as wgpu::BufferAddress,
@@ -331,7 +331,7 @@ impl Pipelines {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &overlay_shader,
-                entry_point: "fs_main",
+                entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: target_format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
