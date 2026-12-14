@@ -1,10 +1,12 @@
 pub mod camera;
+pub mod history;
 pub mod renderer;
 pub mod scene;
 pub mod snapping;
 pub mod transform;
 
 pub use camera::Camera2D;
+pub use history::{Command, HistoryStack};
 pub use renderer::{GuideSegment, RenderError, Renderer};
 pub use scene::{
     format_hex_color, parse_hex_color, AspectRatio, NodeContent, NodeId, PhotoAdjustments, Scene,

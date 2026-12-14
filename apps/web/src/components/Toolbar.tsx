@@ -1,4 +1,12 @@
-import { Maximize2, Minus, Plus, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Maximize2,
+  Minus,
+  Plus,
+  Redo2,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { useEngine } from "../engine/EngineProvider";
 import { AspectRatioLabel, useEditorStore } from "../store/useEditorStore";
 
@@ -14,6 +22,8 @@ export function Toolbar() {
   const aspectRatio = useEditorStore((s) => s.aspectRatio);
   const zoomPercent = useEditorStore((s) => s.zoomPercent);
   const backendName = useEditorStore((s) => s.backendName);
+  const canUndo = useEditorStore((s) => s.canUndo);
+  const canRedo = useEditorStore((s) => s.canRedo);
 
   return (
     <header className="h-12 shrink-0 border-b border-zinc-800 bg-zinc-900/95 px-3 flex items-center justify-between gap-3 z-10">
@@ -22,13 +32,35 @@ export function Toolbar() {
           SCRL Studio
         </span>
         {backendName && (
-          <span className="hidden sm:inline-block text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700/70">
+          <span className="hidden md:inline-block text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700/70">
             {backendName}
           </span>
         )}
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
+        {/* Undo / Redo */}
+        <div className="flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1">
+          <button
+            type="button"
+            title="Undo (Ctrl/Cmd+Z)"
+            disabled={!canUndo}
+            onClick={() => engineRef.current?.undo()}
+            className="p-1 rounded hover:bg-zinc-800 disabled:opacity-30 text-zinc-300"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Redo (Ctrl/Cmd+Shift+Z)"
+            disabled={!canRedo}
+            onClick={() => engineRef.current?.redo()}
+            className="p-1 rounded hover:bg-zinc-800 disabled:opacity-30 text-zinc-300"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
         {/* Slide count control */}
         <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1">
           <button

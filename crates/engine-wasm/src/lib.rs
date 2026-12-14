@@ -1,14 +1,16 @@
+pub mod bridge;
 pub mod input;
 pub mod loader;
 
 use engine_core::{
-    AspectRatio, Camera2D, NodeContent, NodeId, PhotoAdjustments, Renderer, Scene, Transform2D,
+    AspectRatio, Camera2D, Command, HistoryStack, NodeContent, NodeId, PhotoAdjustments,
+    Renderer, Scene, Transform2D,
 };
 use glam::Vec2;
-use serde::Serialize;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+use bridge::{build_ui_snapshot, parse_node_id, DirtyFlags};
 use input::InputController;
 
 #[wasm_bindgen(start)]
@@ -21,26 +23,15 @@ pub fn smoke_check() -> String {
     format!("WASM ready: {}", engine_core::engine_info())
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct UiSnapshot {
-    slide_count: u32,
-    aspect_ratio: String,
-    zoom_percent: u32,
-    backend_name: String,
-    layer_count: usize,
-    has_selection: bool,
-}
-
 #[wasm_bindgen]
 pub struct CanvasEngine {
     renderer: Renderer,
     scene: Scene,
     camera: Camera2D,
+    history: HistoryStack,
     input: InputController,
     selected: Option<NodeId>,
-    dirty_render: bool,
-    dirty_ui: bool,
+    dirty: DirtyFlags,
     last_frame_ms: f64,
 }
 
@@ -78,10 +69,13 @@ impl CanvasEngine {
                 renderer,
                 scene,
                 camera,
+                history: HistoryStack::new(100),
                 input: InputController::default(),
                 selected: None,
-                dirty_render: true,
-                dirty_ui: true,
+                dirty: DirtyFlags {
+                    render: true,
+                    ui: true,
+                },
                 last_frame_ms: 0.0,
             })
         }
@@ -95,7 +89,7 @@ impl CanvasEngine {
         self.camera.set_viewport(width, height, dpr);
         let (surf_w, surf_h) = self.camera.surface_size();
         self.renderer.resize(surf_w, surf_h);
-        self.dirty_render = true;
+        self.dirty.render = true;
     }
 
     /// Advances inertia and renders a frame when needed. Returns `true` if animating.
@@ -109,22 +103,20 @@ impl CanvasEngine {
 
         let animating = self.camera.tick(dt_secs);
         if animating {
-            self.dirty_render = true;
+            self.dirty.render = true;
         }
 
-        if self.dirty_render {
+        if self.dirty.render {
             let guides = self.input.active_guide_segments();
-            let _ = self
-                .renderer
-                .render_viewport(&self.scene, &self.camera, self.selected, &guides);
-            self.dirty_render = false;
+            let _ =
+                self.renderer
+                    .render_viewport(&self.scene, &self.camera, self.selected, &guides);
+            self.dirty.render = false;
         }
 
         animating
     }
 
-    /// Uploads a downsampled RGBA proxy texture, places it at the drop point (or viewport center)
-    /// or inside a hovered Placeholder frame, and returns its Blake3 content hash.
     #[allow(clippy::too_many_arguments)]
     pub fn add_image_rgba(
         &mut self,
@@ -149,33 +141,38 @@ impl CanvasEngine {
             _ => self.camera.pan,
         };
 
-        // If dropped directly on an existing placeholder frame, fill it with cover-cropped image
         if let Some(hit_id) = self.scene.hit_test(world_pos) {
-            if let Some(node) = self.scene.get_mut(hit_id) {
-                if matches!(node.content, NodeContent::Placeholder { .. }) {
-                    let frame_size = node.transform.effective_size();
+            if let Some(before_node) = self.scene.get(hit_id).cloned() {
+                if matches!(before_node.content, NodeContent::Placeholder { .. }) {
+                    let frame_size = before_node.transform.effective_size();
                     let crop_uv = loader::compute_cover_uv(
                         nat_w as f32,
                         nat_h as f32,
                         frame_size.x,
                         frame_size.y,
                     );
-                    node.name = name.to_string();
-                    node.content = NodeContent::Image {
-                        texture_hash: hash.clone(),
-                        natural_width: nat_w,
-                        natural_height: nat_h,
-                        crop_uv,
-                    };
+                    if let Some(node) = self.scene.get_mut(hit_id) {
+                        node.name = name.to_string();
+                        node.content = NodeContent::Image {
+                            texture_hash: hash.clone(),
+                            natural_width: nat_w,
+                            natural_height: nat_h,
+                            crop_uv,
+                        };
+                        let after_node = node.clone();
+                        self.history.push(Command::ReplaceNode {
+                            id: hit_id,
+                            before: before_node,
+                            after: after_node,
+                        });
+                    }
                     self.selected = Some(hit_id);
-                    self.dirty_render = true;
-                    self.dirty_ui = true;
+                    self.dirty.mark_all();
                     return Ok(hash);
                 }
             }
         }
 
-        // Otherwise spawn a new image layer sized proportionally to the slide height
         let target_h = (self.scene.slide_height * 0.55).clamp(240.0, 960.0);
         let aspect = nat_w as f32 / nat_h as f32;
         let (w, h) = if aspect >= 1.0 {
@@ -206,14 +203,13 @@ impl CanvasEngine {
                 crop_uv: [0.0, 0.0, 1.0, 1.0],
             },
         );
+        self.history.push(Command::AddNode { id, snapshot: None });
 
         self.selected = Some(id);
-        self.dirty_render = true;
-        self.dirty_ui = true;
+        self.dirty.mark_all();
         Ok(hash)
     }
 
-    /// Adds a blank "Drop Photo Here" placeholder frame at the current viewport center.
     pub fn add_placeholder_frame(&mut self) {
         let id = self.scene.add_node(
             "Photo Frame",
@@ -229,9 +225,102 @@ impl CanvasEngine {
                 fill_color: [0.85, 0.83, 0.79, 1.0],
             },
         );
+        self.history.push(Command::AddNode { id, snapshot: None });
         self.selected = Some(id);
-        self.dirty_render = true;
-        self.dirty_ui = true;
+        self.dirty.mark_all();
+    }
+
+    pub fn undo(&mut self) {
+        if self.history.can_undo() {
+            self.selected = self.history.undo(&mut self.scene);
+            self.dirty.mark_all();
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if self.history.can_redo() {
+            self.selected = self.history.redo(&mut self.scene);
+            self.dirty.mark_all();
+        }
+    }
+
+    pub fn select_layer(&mut self, id_str: Option<String>) {
+        self.selected = id_str.and_then(|s| parse_node_id(&s));
+        self.dirty.mark_all();
+    }
+
+    pub fn delete_layer(&mut self, id_str: &str) {
+        if let Some(id) = parse_node_id(id_str) {
+            if let Some(snapshot) = self.scene.remove_node(id) {
+                self.history.push(Command::RemoveNode {
+                    id,
+                    snapshot: Some(snapshot),
+                });
+                if self.selected == Some(id) {
+                    self.selected = None;
+                }
+                self.dirty.mark_all();
+            }
+        }
+    }
+
+    pub fn delete_selected(&mut self) {
+        if let Some(id) = self.selected.take() {
+            if let Some(snapshot) = self.scene.remove_node(id) {
+                self.history.push(Command::RemoveNode {
+                    id,
+                    snapshot: Some(snapshot),
+                });
+                self.dirty.mark_all();
+            }
+        }
+    }
+
+    pub fn bring_forward(&mut self, id_str: &str) {
+        if let Some(id) = parse_node_id(id_str) {
+            if let Some((old_index, new_index)) = self.scene.move_z_by(id, 1) {
+                self.history.push(Command::ReorderNode {
+                    id,
+                    old_index,
+                    new_index,
+                });
+                self.dirty.mark_all();
+            }
+        }
+    }
+
+    pub fn send_backward(&mut self, id_str: &str) {
+        if let Some(id) = parse_node_id(id_str) {
+            if let Some((old_index, new_index)) = self.scene.move_z_by(id, -1) {
+                self.history.push(Command::ReorderNode {
+                    id,
+                    old_index,
+                    new_index,
+                });
+                self.dirty.mark_all();
+            }
+        }
+    }
+
+    pub fn toggle_layer_visible(&mut self, id_str: &str) {
+        if let Some(id) = parse_node_id(id_str) {
+            if let Some(node) = self.scene.get_mut(id) {
+                node.visible = !node.visible;
+                if !node.visible && self.selected == Some(id) {
+                    self.selected = None;
+                }
+                self.dirty.mark_all();
+            }
+        }
+    }
+
+    pub fn toggle_layer_locked(&mut self, id_str: &str) {
+        if let Some(id) = parse_node_id(id_str) {
+            if let Some(node) = self.scene.get_mut(id) {
+                node.locked = !node.locked;
+                self.dirty.mark_all();
+            }
+        }
     }
 
     pub fn on_pointer_down(&mut self, pointer_id: i32, x: f32, y: f32, button: i16, now_ms: f64) {
@@ -244,8 +333,8 @@ impl CanvasEngine {
             &self.scene,
             &mut self.selected,
         );
-        self.dirty_render |= render_dirty;
-        self.dirty_ui |= ui_dirty;
+        self.dirty.render |= render_dirty;
+        self.dirty.ui |= ui_dirty;
     }
 
     pub fn on_pointer_move(&mut self, pointer_id: i32, x: f32, y: f32, now_ms: f64) {
@@ -256,13 +345,24 @@ impl CanvasEngine {
             &mut self.camera,
             &mut self.scene,
         ) {
-            self.dirty_render = true;
+            self.dirty.render = true;
         }
     }
 
     pub fn on_pointer_up(&mut self, pointer_id: i32) {
-        if self.input.on_pointer_up(pointer_id, &mut self.camera) {
-            self.dirty_render = true;
+        let (needs_render, commit) =
+            self.input
+                .on_pointer_up(pointer_id, &mut self.camera, &self.scene);
+        if needs_render {
+            self.dirty.render = true;
+        }
+        if let Some(c) = commit {
+            self.history.push(Command::TransformNode {
+                id: c.id,
+                before: c.before,
+                after: c.after,
+            });
+            self.dirty.ui = true;
         }
     }
 
@@ -275,8 +375,7 @@ impl CanvasEngine {
             .input
             .on_wheel(Vec2::new(x, y), delta_x, delta_y, ctrl_key, &mut self.camera)
         {
-            self.dirty_render = true;
-            self.dirty_ui = true;
+            self.dirty.mark_all();
         }
     }
 
@@ -284,6 +383,12 @@ impl CanvasEngine {
         match key {
             " " => self.input.space_held = true,
             "Shift" => self.input.shift_held = true,
+            "Escape" => {
+                if self.selected.take().is_some() {
+                    self.dirty.mark_all();
+                }
+            }
+            "Delete" | "Backspace" => self.delete_selected(),
             _ => {}
         }
     }
@@ -303,47 +408,54 @@ impl CanvasEngine {
     }
 
     pub fn set_slide_count(&mut self, count: u32) {
+        let before = self.scene.slide_count;
         self.scene.set_slide_count(count);
-        self.dirty_render = true;
-        self.dirty_ui = true;
+        let after = self.scene.slide_count;
+        if before != after {
+            self.history.push(Command::SetSlideCount { before, after });
+            self.dirty.mark_all();
+        }
     }
 
     pub fn set_aspect_ratio(&mut self, ratio_label: &str) {
         if let Some(ratio) = AspectRatio::from_label(ratio_label) {
-            self.scene.set_aspect_ratio(ratio);
-            self.camera.fit_bounds(self.scene.world_bounds(), 56.0);
-            self.dirty_render = true;
-            self.dirty_ui = true;
+            let before = self.scene.aspect_ratio;
+            if before != ratio {
+                self.scene.set_aspect_ratio(ratio);
+                self.history.push(Command::SetAspectRatio {
+                    before,
+                    after: ratio,
+                });
+                self.camera.fit_bounds(self.scene.world_bounds(), 56.0);
+                self.dirty.mark_all();
+            }
         }
     }
 
     pub fn fit_canvas(&mut self) {
         self.camera.fit_bounds(self.scene.world_bounds(), 56.0);
-        self.dirty_render = true;
-        self.dirty_ui = true;
+        self.dirty.mark_all();
     }
 
     pub fn zoom_by(&mut self, factor: f32) {
         let center = self.camera.viewport_size * 0.5;
         self.camera.zoom_at(center, factor);
-        self.dirty_render = true;
-        self.dirty_ui = true;
+        self.dirty.mark_all();
     }
 
     /// Returns a UI snapshot object only when discrete UI state changed, else `undefined`.
     pub fn poll_ui_state(&mut self) -> JsValue {
-        if !self.dirty_ui {
+        if !self.dirty.ui {
             return JsValue::UNDEFINED;
         }
-        self.dirty_ui = false;
-        let snapshot = UiSnapshot {
-            slide_count: self.scene.slide_count,
-            aspect_ratio: self.scene.aspect_ratio.label().to_string(),
-            zoom_percent: (self.camera.zoom * 100.0).round().max(1.0) as u32,
-            backend_name: self.renderer.backend_name.clone(),
-            layer_count: self.scene.z_order.len(),
-            has_selection: self.selected.is_some(),
-        };
+        self.dirty.ui = false;
+        let snapshot = build_ui_snapshot(
+            &self.scene,
+            &self.camera,
+            &self.history,
+            self.selected,
+            &self.renderer.backend_name,
+        );
         serde_wasm_bindgen::to_value(&snapshot).unwrap_or(JsValue::UNDEFINED)
     }
 }
@@ -352,7 +464,6 @@ impl CanvasEngine {
 async fn init_surface_and_adapter(
     canvas: HtmlCanvasElement,
 ) -> Result<(wgpu::Surface<'static>, wgpu::Adapter), JsValue> {
-    // Try WebGPU first, then fall back to WebGL2
     for backend in [wgpu::Backends::BROWSER_WEBGPU, wgpu::Backends::GL] {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: backend,

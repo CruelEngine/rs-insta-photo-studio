@@ -1,5 +1,16 @@
 import { useRef, useState } from "react";
-import { Frame, ImagePlus, Upload } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  Frame,
+  ImagePlus,
+  Lock,
+  Trash2,
+  Unlock,
+  Upload,
+} from "lucide-react";
 import { useEngine } from "../engine/EngineProvider";
 import {
   originalBlobRegistry,
@@ -12,6 +23,8 @@ export function AssetDrawer() {
   const { engineRef } = useEngine();
   const ready = useEditorStore((s) => s.ready);
   const assets = useEditorStore((s) => s.assets);
+  const layers = useEditorStore((s) => s.layers);
+  const selectedId = useEditorStore((s) => s.selectedId);
   const registerAsset = useEditorStore((s) => s.registerAsset);
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +56,7 @@ export function AssetDrawer() {
   };
 
   return (
-    <aside className="w-60 shrink-0 border-r border-zinc-800 bg-zinc-900/80 flex flex-col overflow-hidden">
+    <aside className="w-64 shrink-0 border-r border-zinc-800 bg-zinc-900/80 flex flex-col overflow-hidden">
       <div className="p-3 border-b border-zinc-800 space-y-2">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
           Media &amp; Frames
@@ -79,7 +92,8 @@ export function AssetDrawer() {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
+      {/* Uploaded media thumbnails */}
+      <div className="flex-1 overflow-y-auto p-3 min-h-[120px] border-b border-zinc-800">
         <div className="text-[11px] font-medium text-zinc-500 mb-2">
           Library ({assets.length})
         </div>
@@ -111,6 +125,108 @@ export function AssetDrawer() {
             ))}
           </div>
         )}
+      </div>
+
+      {/* Z-Order Layers Panel */}
+      <div className="h-56 shrink-0 flex flex-col overflow-hidden bg-zinc-950/40">
+        <div className="px-3 py-2 border-b border-zinc-800/80 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            Layers ({layers.length})
+          </span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          {layers.length === 0 ? (
+            <p className="text-[11px] text-zinc-600 text-center py-4">
+              No layers yet
+            </p>
+          ) : (
+            layers.map((layer, idx) => {
+              const isSelected = selectedId === layer.id;
+              return (
+                <div
+                  key={layer.id}
+                  onClick={() => engineRef.current?.select_layer(layer.id)}
+                  className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
+                    isSelected
+                      ? "bg-blue-600/20 border border-blue-500/50 text-zinc-100"
+                      : "hover:bg-zinc-800/70 border border-transparent text-zinc-300"
+                  }`}
+                >
+                  <span className="flex-1 truncate text-[11px]">
+                    {layer.name}
+                  </span>
+
+                  <button
+                    type="button"
+                    title="Bring Forward"
+                    disabled={idx === 0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.bring_forward(layer.id);
+                    }}
+                    className="p-0.5 rounded hover:bg-zinc-700 disabled:opacity-25 text-zinc-400"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Send Backward"
+                    disabled={idx === layers.length - 1}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.send_backward(layer.id);
+                    }}
+                    className="p-0.5 rounded hover:bg-zinc-700 disabled:opacity-25 text-zinc-400"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    title={layer.visible ? "Hide layer" : "Show layer"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.toggle_layer_visible(layer.id);
+                    }}
+                    className="p-0.5 rounded hover:bg-zinc-700 text-zinc-400"
+                  >
+                    {layer.visible ? (
+                      <Eye className="w-3 h-3" />
+                    ) : (
+                      <EyeOff className="w-3 h-3 text-zinc-600" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    title={layer.locked ? "Unlock layer" : "Lock layer"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.toggle_layer_locked(layer.id);
+                    }}
+                    className="p-0.5 rounded hover:bg-zinc-700 text-zinc-400"
+                  >
+                    {layer.locked ? (
+                      <Lock className="w-3 h-3 text-amber-400" />
+                    ) : (
+                      <Unlock className="w-3 h-3" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete layer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      engineRef.current?.delete_layer(layer.id);
+                    }}
+                    className="p-0.5 rounded hover:bg-red-900/60 text-zinc-500 hover:text-red-300"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
     </aside>
   );

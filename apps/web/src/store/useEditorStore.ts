@@ -3,6 +3,14 @@ import type { UploadedAssetInfo } from "../engine/imageLoader";
 
 export type AspectRatioLabel = "4:5" | "1:1" | "9:16";
 
+export interface LayerSummary {
+  id: string;
+  name: string;
+  kind: "image" | "placeholder" | "shape" | "text";
+  visible: boolean;
+  locked: boolean;
+}
+
 export interface UiSnapshot {
   slideCount: number;
   aspectRatio: AspectRatioLabel;
@@ -10,6 +18,10 @@ export interface UiSnapshot {
   backendName: string;
   layerCount: number;
   hasSelection: boolean;
+  selectedId: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  layers: LayerSummary[];
 }
 
 interface EditorState {
@@ -21,6 +33,10 @@ interface EditorState {
   zoomPercent: number;
   layerCount: number;
   hasSelection: boolean;
+  selectedId: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  layers: LayerSummary[];
   assets: UploadedAssetInfo[];
   setReady: (ready: boolean) => void;
   setError: (error: string | null) => void;
@@ -37,6 +53,10 @@ export const useEditorStore = create<EditorState>((set) => ({
   zoomPercent: 35,
   layerCount: 0,
   hasSelection: false,
+  selectedId: null,
+  canUndo: false,
+  canRedo: false,
+  layers: [],
   assets: [],
   setReady: (ready) => set({ ready }),
   setError: (error) => set({ error }),
@@ -48,6 +68,10 @@ export const useEditorStore = create<EditorState>((set) => ({
       backendName: snapshot.backendName,
       layerCount: snapshot.layerCount,
       hasSelection: snapshot.hasSelection,
+      selectedId: snapshot.selectedId ?? null,
+      canUndo: snapshot.canUndo,
+      canRedo: snapshot.canRedo,
+      layers: snapshot.layers,
     }),
   registerAsset: (asset) =>
     set((state) => {

@@ -42,7 +42,27 @@ export function CanvasViewport() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      engineRef.current?.on_key_down(e.key);
+      const engine = engineRef.current;
+      if (!engine) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          engine.redo();
+        } else {
+          engine.undo();
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        engine.redo();
+        return;
+      }
+      if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
+      }
+      engine.on_key_down(e.key);
     };
     const onKeyUp = (e: KeyboardEvent) => {
       engineRef.current?.on_key_up(e.key);

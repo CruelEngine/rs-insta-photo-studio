@@ -186,6 +186,7 @@ dependencies = [
  "glam",
  "serde",
  "serde-wasm-bindgen",
+ "slotmap",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
