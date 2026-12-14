@@ -262,7 +262,7 @@ Each task below is independent, verifiable on its own, and committed separately 
 - [x] **Task 3: Scene Graph & Template Schema (`engine-core`)**
   * Implement `scene.rs` (`SlotMap<NodeId, SceneNode>`, Z-order, `AspectRatio`, `PhotoAdjustments`, `NodeContent`, `hit_test`, JSON template loader matching Section 6) + unit tests.
   * *Verify:* `cargo test -p engine-core`
-- [ ] **Task 4: `wgpu` Renderer, WGSL Shaders & Texture Cache (`engine-core`)**
+- [x] **Task 4: `wgpu` Renderer, WGSL Shaders & Texture Cache (`engine-core`)**
   * Implement `renderer/` (`quad.wgsl`, `overlay.wgsl`, Blake3-deduplicated `TextureCache`, `Pipelines`, `Renderer`).
   * *Verify:* `cargo check --workspace`
 - [ ] **Task 5: WASM Bridge, Input/Gesture Machine & Canvas Viewport (`engine-wasm` + `apps/web`)**

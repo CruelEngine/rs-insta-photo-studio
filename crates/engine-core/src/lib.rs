@@ -1,8 +1,10 @@
 pub mod camera;
+pub mod renderer;
 pub mod scene;
 pub mod transform;
 
 pub use camera::Camera2D;
+pub use renderer::{GuideSegment, RenderError, Renderer};
 pub use scene::{
     format_hex_color, parse_hex_color, AspectRatio, NodeContent, NodeId, PhotoAdjustments, Scene,
     SceneNode, TemplateDocument,
