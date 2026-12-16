@@ -705,6 +705,60 @@ impl CanvasEngine {
         self.dirty.mark_all();
     }
 
+    pub fn load_template_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.pending_adjustments = None;
+        self.pending_background = None;
+        self.pending_node_replace = None;
+        self.selected = None;
+        self.history.clear();
+
+        self.scene
+            .load_template_json(json)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.camera.fit_bounds(self.scene.world_bounds(), 56.0);
+        self.dirty.mark_all();
+        Ok(())
+    }
+
+    pub fn export_project_json(&self) -> Result<String, JsValue> {
+        self.scene
+            .export_project_json()
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn import_project_json(&mut self, json: &str) -> Result<(), JsValue> {
+        self.pending_adjustments = None;
+        self.pending_background = None;
+        self.pending_node_replace = None;
+        self.selected = None;
+        self.history.clear();
+
+        self.scene
+            .import_project_json(json)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        self.camera.fit_bounds(self.scene.world_bounds(), 56.0);
+        self.dirty.mark_all();
+        Ok(())
+    }
+
+    pub fn referenced_texture_hashes(&self) -> JsValue {
+        let hashes = self.scene.referenced_textures();
+        serde_wasm_bindgen::to_value(&hashes).unwrap_or(JsValue::UNDEFINED)
+    }
+
+    pub fn restore_texture_rgba(
+        &mut self,
+        rgba: &[u8],
+        proxy_width: u32,
+        proxy_height: u32,
+    ) -> Result<String, JsValue> {
+        let (hash, _, _) =
+            loader::prepare_and_upload_rgba(&mut self.renderer, rgba, proxy_width, proxy_height)
+                .map_err(|e| JsValue::from_str(&e))?;
+        self.dirty.render = true;
+        Ok(hash)
+    }
+
     /// Returns a UI snapshot object only when discrete UI state changed, else `undefined`.
     pub fn poll_ui_state(&mut self) -> JsValue {
         if !self.dirty.ui {

@@ -1,4 +1,5 @@
 import {
+  Check,
   Maximize2,
   Minus,
   Plus,
@@ -24,6 +25,18 @@ export function Toolbar() {
   const backendName = useEditorStore((s) => s.backendName);
   const canUndo = useEditorStore((s) => s.canUndo);
   const canRedo = useEditorStore((s) => s.canRedo);
+  const saveStatus = useEditorStore((s) => s.saveStatus);
+  const lastSavedAt = useEditorStore((s) => s.lastSavedAt);
+
+  const savedLabel =
+    saveStatus === "saving"
+      ? "Saving..."
+      : saveStatus === "saved" && lastSavedAt
+      ? `Saved ${new Date(lastSavedAt).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        })}`
+      : null;
 
   return (
     <header className="h-12 shrink-0 border-b border-zinc-800 bg-zinc-900/95 px-3 flex items-center justify-between gap-3 z-10">
@@ -34,6 +47,14 @@ export function Toolbar() {
         {backendName && (
           <span className="hidden md:inline-block text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700/70">
             {backendName}
+          </span>
+        )}
+        {savedLabel && (
+          <span className="hidden lg:inline-flex items-center gap-1 text-[11px] text-zinc-500">
+            {saveStatus === "saved" && (
+              <Check className="w-3 h-3 text-emerald-500" />
+            )}
+            {savedLabel}
           </span>
         )}
       </div>

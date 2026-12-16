@@ -77,9 +77,13 @@ interface EditorState {
   layers: LayerSummary[];
   textLayers: TextLayerState[];
   assets: UploadedAssetInfo[];
+  revision: number;
+  saveStatus: "idle" | "saving" | "saved";
+  lastSavedAt: number | null;
   setReady: (ready: boolean) => void;
   setError: (error: string | null) => void;
   setEditingTextId: (id: string | null) => void;
+  setSaveStatus: (status: "idle" | "saving" | "saved", lastSavedAt?: number | null) => void;
   applySnapshot: (snapshot: UiSnapshot) => void;
   registerAsset: (asset: UploadedAssetInfo) => void;
 }
@@ -104,9 +108,17 @@ export const useEditorStore = create<EditorState>((set) => ({
   layers: [],
   textLayers: [],
   assets: [],
+  revision: 0,
+  saveStatus: "idle",
+  lastSavedAt: null,
   setReady: (ready) => set({ ready }),
   setError: (error) => set({ error }),
   setEditingTextId: (editingTextId) => set({ editingTextId }),
+  setSaveStatus: (saveStatus, lastSavedAt) =>
+    set((state) => ({
+      saveStatus,
+      lastSavedAt: lastSavedAt !== undefined ? lastSavedAt : state.lastSavedAt,
+    })),
   applySnapshot: (snapshot) =>
     set((state) => ({
       slideCount: snapshot.slideCount,
@@ -128,6 +140,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       canRedo: snapshot.canRedo,
       layers: snapshot.layers,
       textLayers: snapshot.textLayers ?? [],
+      revision: state.revision + 1,
     })),
   registerAsset: (asset) =>
     set((state) => {

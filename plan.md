@@ -280,9 +280,9 @@ Each task below is independent, verifiable on its own, and committed separately 
 ### Phase 1C — Shaders, Hybrid Text, Templates & Autosave
 - [x] **Task 9: Photo Adjustments Inspector & Canvas Background**
   * Connect `InspectorPanel` sliders (exposure, contrast, saturation, warmth, vignette, grain, corner radius, opacity) + background color.
-- [ ] **Task 10: Hybrid DOM Text Layer & `OffscreenCanvas` Rasterizer**
+- [x] **Task 10: Hybrid DOM Text Layer & `OffscreenCanvas` Rasterizer**
   * Add CSS-matrix-synced DOM text editing, Google Fonts loading (`document.fonts.ready`), and `textRasterizer.ts` for export.
-- [ ] **Task 11: Multi-Slide Templates & `IndexedDB` Autosave**
+- [x] **Task 11: Multi-Slide Templates & `IndexedDB` Autosave**
   * Add starter JSON templates (with placeholder frames) + local project persistence via `IndexedDB`.
 
 ### Phase 1D — Export Engine & Mobile Polish

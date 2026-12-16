@@ -384,7 +384,92 @@ pub fn format_hex_color(rgba: [f32; 4]) -> String {
     format!("#{:02X}{:02X}{:02X}", r, g, b)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSnapshot {
+    pub version: u32,
+    pub aspect_ratio: AspectRatio,
+    pub slide_count: u32,
+    pub slide_width: f32,
+    pub slide_height: f32,
+    pub background_color: [f32; 4],
+    pub nodes: Vec<SavedSceneNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSceneNode {
+    pub name: String,
+    pub transform: Transform2D,
+    pub locked: bool,
+    pub visible: bool,
+    pub adjustments: PhotoAdjustments,
+    pub content: NodeContent,
+}
+
 impl Scene {
+    /// Serializes the full scene (preserving z-order, transforms, and adjustments) for IndexedDB autosave.
+    pub fn export_project_json(&self) -> Result<String, serde_json::Error> {
+        let nodes = self
+            .z_order
+            .iter()
+            .filter_map(|&id| {
+                let node = self.nodes.get(id)?;
+                let mut content = node.content.clone();
+                if let NodeContent::Text { raster_hash, .. } = &mut content {
+                    *raster_hash = None;
+                }
+                Some(SavedSceneNode {
+                    name: node.name.clone(),
+                    transform: node.transform,
+                    locked: node.locked,
+                    visible: node.visible,
+                    adjustments: node.adjustments,
+                    content,
+                })
+            })
+            .collect();
+
+        let snapshot = ProjectSnapshot {
+            version: 1,
+            aspect_ratio: self.aspect_ratio,
+            slide_count: self.slide_count,
+            slide_width: self.slide_width,
+            slide_height: self.slide_height,
+            background_color: self.background_color,
+            nodes,
+        };
+        serde_json::to_string(&snapshot)
+    }
+
+    /// Restores the scene from a serialized `ProjectSnapshot` JSON string.
+    pub fn import_project_json(&mut self, json: &str) -> Result<(), serde_json::Error> {
+        let snapshot: ProjectSnapshot = serde_json::from_str(json)?;
+        self.nodes.clear();
+        self.z_order.clear();
+        self.set_aspect_ratio(snapshot.aspect_ratio);
+        if snapshot.slide_width >= 100.0 && snapshot.slide_height >= 100.0 {
+            self.slide_width = snapshot.slide_width;
+            self.slide_height = snapshot.slide_height;
+        }
+        self.set_slide_count(snapshot.slide_count);
+        self.background_color = snapshot.background_color;
+
+        for saved in snapshot.nodes {
+            let id = self.add_node(
+                saved.name,
+                saved.transform,
+                saved.adjustments.clamped(),
+                saved.content,
+            );
+            if let Some(node) = self.nodes.get_mut(id) {
+                node.locked = saved.locked;
+                node.visible = saved.visible;
+            }
+        }
+        Ok(())
+    }
+
     pub fn load_template_json(&mut self, json: &str) -> Result<(), serde_json::Error> {
         let doc: TemplateDocument = serde_json::from_str(json)?;
         self.nodes.clear();
@@ -593,5 +678,75 @@ mod tests {
 
         let rgba = parse_hex_color("#1A2B3C");
         assert_eq!(format_hex_color(rgba), "#1A2B3C");
+    }
+
+    #[test]
+    fn project_json_roundtrip_preserves_order_and_adjustments() {
+        let mut scene = Scene::default();
+        scene.set_slide_count(5);
+        scene.set_aspect_ratio(AspectRatio::Square1x1);
+        scene.background_color = parse_hex_color("#18181B");
+
+        let adj = PhotoAdjustments {
+            exposure: 0.25,
+            contrast: 0.15,
+            saturation: -0.2,
+            warmth: 0.3,
+            vignette: 0.4,
+            grain: 0.1,
+            border_radius: 24.0,
+            opacity: 0.9,
+        };
+        let id1 = scene.add_node(
+            "Photo 1",
+            Transform2D {
+                position: Vec2::new(600.0, 540.0),
+                size: Vec2::new(800.0, 800.0),
+                scale: Vec2::ONE,
+                rotation_rad: 0.1,
+            },
+            adj,
+            NodeContent::Image {
+                texture_hash: "abc123".into(),
+                natural_width: 2000,
+                natural_height: 2000,
+                crop_uv: [0.0, 0.0, 1.0, 1.0],
+            },
+        );
+        scene.get_mut(id1).unwrap().locked = true;
+
+        scene.add_node(
+            "Title",
+            Transform2D {
+                position: Vec2::new(1400.0, 300.0),
+                size: Vec2::new(600.0, 160.0),
+                ..Default::default()
+            },
+            PhotoAdjustments::default(),
+            NodeContent::Text {
+                content: "HELLO".into(),
+                font_family: "Playfair Display".into(),
+                font_size: 64.0,
+                color: [1.0, 1.0, 1.0, 1.0],
+                raster_hash: Some("stale".into()),
+            },
+        );
+
+        let json = scene.export_project_json().unwrap();
+        let mut restored = Scene::default();
+        restored.import_project_json(&json).unwrap();
+
+        assert_eq!(restored.slide_count, 5);
+        assert_eq!(restored.aspect_ratio, AspectRatio::Square1x1);
+        assert_eq!(restored.z_order.len(), 2);
+        let first = restored.get(restored.z_order[0]).unwrap();
+        assert_eq!(first.name, "Photo 1");
+        assert!(first.locked);
+        assert_eq!(first.adjustments, adj);
+        let second = restored.get(restored.z_order[1]).unwrap();
+        assert!(matches!(
+            &second.content,
+            NodeContent::Text { raster_hash: None, .. }
+        ));
     }
 }
