@@ -4,13 +4,15 @@ pub mod loader;
 
 use engine_core::{
     parse_hex_color, AspectRatio, Camera2D, Command, HistoryStack, NodeContent, NodeId,
-    PhotoAdjustments, Renderer, Scene, Transform2D,
+    PhotoAdjustments, Renderer, Scene, SceneNode, Transform2D,
 };
 use glam::Vec2;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use bridge::{build_ui_snapshot, parse_node_id, DirtyFlags};
+use bridge::{
+    build_overlay_sync, build_ui_snapshot, node_id_to_string, parse_node_id, DirtyFlags,
+};
 use input::InputController;
 
 #[wasm_bindgen(start)]
@@ -33,7 +35,9 @@ pub struct CanvasEngine {
     selected: Option<NodeId>,
     pending_adjustments: Option<(NodeId, PhotoAdjustments)>,
     pending_background: Option<[f32; 4]>,
+    pending_node_replace: Option<(NodeId, SceneNode)>,
     dirty: DirtyFlags,
+    overlay_dirty: bool,
     last_frame_ms: f64,
 }
 
@@ -76,10 +80,12 @@ impl CanvasEngine {
                 selected: None,
                 pending_adjustments: None,
                 pending_background: None,
+                pending_node_replace: None,
                 dirty: DirtyFlags {
                     render: true,
                     ui: true,
                 },
+                overlay_dirty: true,
                 last_frame_ms: 0.0,
             })
         }
@@ -116,6 +122,7 @@ impl CanvasEngine {
                 self.renderer
                     .render_viewport(&self.scene, &self.camera, self.selected, &guides);
             self.dirty.render = false;
+            self.overlay_dirty = true;
         }
 
         animating
@@ -234,9 +241,145 @@ impl CanvasEngine {
         self.dirty.mark_all();
     }
 
+    pub fn add_text_layer(
+        &mut self,
+        content: &str,
+        font_family: &str,
+        font_size: f32,
+        color_hex: &str,
+    ) -> String {
+        let clean_content = if content.trim().is_empty() {
+            "Headline"
+        } else {
+            content
+        };
+        let size = font_size.clamp(12.0, 260.0);
+        let box_w = (self.scene.slide_width * 0.72).max(320.0);
+        let box_h = (size * 2.6).clamp(96.0, self.scene.slide_height * 0.6);
+        let id = self.scene.add_node(
+            Self::derive_text_layer_name(clean_content),
+            Transform2D {
+                position: self.camera.pan,
+                size: Vec2::new(box_w, box_h),
+                scale: Vec2::ONE,
+                rotation_rad: 0.0,
+            },
+            PhotoAdjustments::default(),
+            NodeContent::Text {
+                content: clean_content.to_string(),
+                font_family: font_family.to_string(),
+                font_size: size,
+                color: parse_hex_color(color_hex),
+                raster_hash: None,
+            },
+        );
+        self.history.push(Command::AddNode { id, snapshot: None });
+        self.selected = Some(id);
+        self.dirty.mark_all();
+        node_id_to_string(id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_text_properties(
+        &mut self,
+        id_str: &str,
+        content: &str,
+        font_family: &str,
+        font_size: f32,
+        color_hex: &str,
+        commit: bool,
+    ) {
+        let Some(id) = parse_node_id(id_str) else {
+            return;
+        };
+        let Some(before_snapshot) = self.scene.get(id).cloned() else {
+            return;
+        };
+        if !matches!(before_snapshot.content, NodeContent::Text { .. }) {
+            return;
+        }
+
+        if !self
+            .pending_node_replace
+            .as_ref()
+            .is_some_and(|(pending_id, _)| *pending_id == id)
+        {
+            self.pending_node_replace = Some((id, before_snapshot));
+        }
+
+        if let Some(node) = self.scene.get_mut(id) {
+            node.name = Self::derive_text_layer_name(content);
+            node.content = NodeContent::Text {
+                content: content.to_string(),
+                font_family: font_family.to_string(),
+                font_size: font_size.clamp(12.0, 260.0),
+                color: parse_hex_color(color_hex),
+                raster_hash: None,
+            };
+        }
+        self.dirty.mark_all();
+
+        if commit {
+            self.commit_text_edit();
+        }
+    }
+
+    pub fn commit_text_edit(&mut self) {
+        if let Some((id, before)) = self.pending_node_replace.take() {
+            if let Some(after) = self.scene.get(id).cloned() {
+                if before != after {
+                    self.history.push(Command::ReplaceNode { id, before, after });
+                    self.dirty.ui = true;
+                }
+            }
+        }
+    }
+
+    pub fn text_node_at_screen(&self, x: f32, y: f32) -> Option<String> {
+        let world_pos = self.camera.screen_to_world(Vec2::new(x, y));
+        let id = self.scene.hit_test(world_pos)?;
+        let node = self.scene.get(id)?;
+        if matches!(node.content, NodeContent::Text { .. }) {
+            Some(node_id_to_string(id))
+        } else {
+            None
+        }
+    }
+
+    pub fn set_text_raster_rgba(
+        &mut self,
+        id_str: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<String, JsValue> {
+        let id = parse_node_id(id_str).ok_or_else(|| JsValue::from_str("Invalid node ID"))?;
+        let hash = self.renderer.upload_rgba(rgba, width.max(1), height.max(1));
+        if let Some(node) = self.scene.get_mut(id) {
+            if let NodeContent::Text { raster_hash, .. } = &mut node.content {
+                *raster_hash = Some(hash.clone());
+            }
+        }
+        Ok(hash)
+    }
+
+    fn derive_text_layer_name(content: &str) -> String {
+        let first_line = content.lines().next().unwrap_or("").trim();
+        if first_line.is_empty() {
+            return "Text".to_string();
+        }
+        let truncated: String = first_line.chars().take(24).collect();
+        if first_line.chars().count() > 24 {
+            format!("{truncated}…")
+        } else {
+            truncated
+        }
+    }
+
     pub fn undo(&mut self) {
         self.pending_adjustments = None;
         self.pending_background = None;
+        self.pending_node_replace = None;
         if self.history.can_undo() {
             self.selected = self.history.undo(&mut self.scene);
             self.dirty.mark_all();
@@ -246,6 +389,7 @@ impl CanvasEngine {
     pub fn redo(&mut self) {
         self.pending_adjustments = None;
         self.pending_background = None;
+        self.pending_node_replace = None;
         if self.history.can_redo() {
             self.selected = self.history.redo(&mut self.scene);
             self.dirty.mark_all();
@@ -254,6 +398,7 @@ impl CanvasEngine {
 
     pub fn select_layer(&mut self, id_str: Option<String>) {
         self.pending_adjustments = None;
+        self.pending_node_replace = None;
         self.selected = id_str.and_then(|s| parse_node_id(&s));
         self.dirty.mark_all();
     }
@@ -262,6 +407,9 @@ impl CanvasEngine {
         if let Some(id) = parse_node_id(id_str) {
             if self.pending_adjustments.is_some_and(|(pid, _)| pid == id) {
                 self.pending_adjustments = None;
+            }
+            if self.pending_node_replace.as_ref().is_some_and(|(pid, _)| *pid == id) {
+                self.pending_node_replace = None;
             }
             if let Some(snapshot) = self.scene.remove_node(id) {
                 self.history.push(Command::RemoveNode {
@@ -278,6 +426,7 @@ impl CanvasEngine {
 
     pub fn delete_selected(&mut self) {
         self.pending_adjustments = None;
+        self.pending_node_replace = None;
         if let Some(id) = self.selected.take() {
             if let Some(snapshot) = self.scene.remove_node(id) {
                 self.history.push(Command::RemoveNode {
@@ -570,6 +719,16 @@ impl CanvasEngine {
             &self.renderer.backend_name,
         );
         serde_wasm_bindgen::to_value(&snapshot).unwrap_or(JsValue::UNDEFINED)
+    }
+
+    /// Returns lightweight camera + text node transforms when the canvas rendered a new frame.
+    pub fn poll_overlay_transforms(&mut self) -> JsValue {
+        if !self.overlay_dirty {
+            return JsValue::UNDEFINED;
+        }
+        self.overlay_dirty = false;
+        let sync = build_overlay_sync(&self.scene, &self.camera);
+        serde_wasm_bindgen::to_value(&sync).unwrap_or(JsValue::UNDEFINED)
     }
 }
 

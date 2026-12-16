@@ -1,19 +1,45 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useEngine } from "../engine/EngineProvider";
 import { uploadImageFileToEngine } from "../engine/imageLoader";
-import { useRenderLoop } from "../engine/useRenderLoop";
+import { OverlaySyncPayload, useRenderLoop } from "../engine/useRenderLoop";
 import { useEditorStore } from "../store/useEditorStore";
 
 export function CanvasViewport() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayContainerRef = useRef<HTMLDivElement | null>(null);
+  const textNodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const lastCameraTransformRef = useRef({ scale: 0.35, tx: 0, ty: 0 });
   const { engineRef, initCanvas } = useEngine();
   const error = useEditorStore((s) => s.error);
   const ready = useEditorStore((s) => s.ready);
+  const textLayers = useEditorStore((s) => s.textLayers);
+  const editingTextId = useEditorStore((s) => s.editingTextId);
+  const setEditingTextId = useEditorStore((s) => s.setEditingTextId);
   const registerAsset = useEditorStore((s) => s.registerAsset);
   const [dragOver, setDragOver] = useState(false);
   const [cursor, setCursor] = useState<string>("grab");
 
-  useRenderLoop();
+  const handleOverlaySync = useCallback((payload: OverlaySyncPayload) => {
+    lastCameraTransformRef.current = {
+      scale: payload.scale,
+      tx: payload.tx,
+      ty: payload.ty,
+    };
+    if (overlayContainerRef.current) {
+      overlayContainerRef.current.style.transform = `translate(${payload.tx}px, ${payload.ty}px) scale(${payload.scale})`;
+    }
+    for (const node of payload.nodes) {
+      const el = textNodeRefs.current.get(node.id);
+      if (!el) continue;
+      el.style.width = `${node.width}px`;
+      el.style.height = `${node.height}px`;
+      el.style.transform = `translate(${node.x - node.width * 0.5}px, ${
+        node.y - node.height * 0.5
+      }px) rotate(${node.rotationRad}rad)`;
+    }
+  }, []);
+
+  useRenderLoop(handleOverlaySync);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -149,7 +175,105 @@ export function CanvasViewport() {
           const { x, y } = toLocalCoords(e.clientX, e.clientY);
           engineRef.current?.on_wheel(x, y, e.deltaX, e.deltaY, e.ctrlKey || e.metaKey);
         }}
+        onDoubleClick={(e) => {
+          const { x, y } = toLocalCoords(e.clientX, e.clientY);
+          const hitTextId = engineRef.current?.text_node_at_screen(x, y);
+          if (hitTextId) {
+            setEditingTextId(hitTextId);
+          }
+        }}
       />
+
+      {/* Hybrid DOM Text Overlay Layer synced 1:1 to WASM camera matrix */}
+      <div
+        ref={overlayContainerRef}
+        style={{
+          transformOrigin: "0 0",
+          transform: `translate(${lastCameraTransformRef.current.tx}px, ${lastCameraTransformRef.current.ty}px) scale(${lastCameraTransformRef.current.scale})`,
+        }}
+        className="pointer-events-none absolute left-0 top-0 w-0 h-0"
+      >
+        {textLayers.map((layer) => {
+          if (!layer.visible) return null;
+          const isEditing = editingTextId === layer.id;
+
+          return (
+            <div
+              key={layer.id}
+              ref={(el) => {
+                if (el) {
+                  textNodeRefs.current.set(layer.id, el);
+                } else {
+                  textNodeRefs.current.delete(layer.id);
+                }
+              }}
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                width: `${layer.width}px`,
+                height: `${layer.height}px`,
+                opacity: layer.opacity,
+                transformOrigin: "center center",
+                transform: `translate(${layer.x - layer.width * 0.5}px, ${
+                  layer.y - layer.height * 0.5
+                }px) rotate(${layer.rotationRad}rad)`,
+                pointerEvents: isEditing ? "auto" : "none",
+              }}
+              className="flex items-center justify-center p-2 box-border overflow-hidden select-none"
+            >
+              {isEditing ? (
+                <textarea
+                  autoFocus
+                  value={layer.content}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onChange={(e) =>
+                    engineRef.current?.set_text_properties(
+                      layer.id,
+                      e.target.value,
+                      layer.fontFamily,
+                      layer.fontSize,
+                      layer.color,
+                      false
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      engineRef.current?.commit_text_edit();
+                      setEditingTextId(null);
+                    }
+                  }}
+                  onBlur={() => {
+                    engineRef.current?.commit_text_edit();
+                    setEditingTextId(null);
+                  }}
+                  style={{
+                    fontFamily: `"${layer.fontFamily}", sans-serif`,
+                    fontSize: `${layer.fontSize}px`,
+                    lineHeight: 1.2,
+                    color: layer.color,
+                  }}
+                  className="w-full h-full bg-transparent text-center outline-none resize-none overflow-hidden select-text"
+                />
+              ) : (
+                <div
+                  style={{
+                    fontFamily: `"${layer.fontFamily}", sans-serif`,
+                    fontSize: `${layer.fontSize}px`,
+                    lineHeight: 1.2,
+                    color: layer.color,
+                  }}
+                  className="w-full text-center whitespace-pre-wrap break-words"
+                >
+                  {layer.content}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
 
       {dragOver && (
         <div className="pointer-events-none absolute inset-3 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-500/10 flex items-center justify-center">

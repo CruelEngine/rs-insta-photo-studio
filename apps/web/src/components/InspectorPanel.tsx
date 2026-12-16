@@ -1,6 +1,11 @@
-import { Palette, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { Palette, RotateCcw, SlidersHorizontal, Type } from "lucide-react";
 import { useEngine } from "../engine/EngineProvider";
-import { PhotoAdjustments, useEditorStore } from "../store/useEditorStore";
+import { GOOGLE_FONTS } from "../engine/fonts";
+import {
+  PhotoAdjustments,
+  TextLayerState,
+  useEditorStore,
+} from "../store/useEditorStore";
 
 interface SliderSpec {
   key: keyof PhotoAdjustments;
@@ -156,6 +161,18 @@ export function InspectorPanel() {
   const backgroundColor = useEditorStore((s) => s.backgroundColor);
   const selectedName = useEditorStore((s) => s.selectedName);
   const selectedAdjustments = useEditorStore((s) => s.selectedAdjustments);
+  const selectedText = useEditorStore((s) => s.selectedText);
+
+  const pushText = (next: TextLayerState, commit: boolean) => {
+    engineRef.current?.set_text_properties(
+      next.id,
+      next.content,
+      next.fontFamily,
+      next.fontSize,
+      next.color,
+      commit
+    );
+  };
 
   const pushAdjustments = (next: PhotoAdjustments, commit: boolean) => {
     engineRef.current?.set_selected_adjustments(
@@ -270,33 +287,138 @@ export function InspectorPanel() {
 
         {!selectedAdjustments ? (
           <div className="rounded-xl border border-dashed border-zinc-800 p-5 text-center text-xs text-zinc-500 leading-relaxed">
-            Select a photo, frame, or shape on the canvas to edit color filters,
-            grain, corner radius, and opacity.
+            Select a photo, frame, or text layer on the canvas to edit its
+            properties.
           </div>
         ) : (
           <>
-            {/* Filter Presets */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-medium text-zinc-500">
-                Quick Presets
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {FILTER_PRESETS.map((preset) => (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    onClick={() => applyPreset(preset)}
-                    className="px-2 py-1.5 rounded-lg bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 text-left transition-colors"
+            {selectedText && (
+              <div className="space-y-3 pb-3 border-b border-zinc-800">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                  <Type className="w-3.5 h-3.5" />
+                  Typography
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={selectedText.content}
+                  onChange={(e) =>
+                    pushText(
+                      { ...selectedText, content: e.target.value },
+                      false
+                    )
+                  }
+                  onBlur={() => engineRef.current?.commit_text_edit()}
+                  className="w-full rounded-lg bg-zinc-950 border border-zinc-800 focus:border-blue-500 outline-none p-2 text-xs text-zinc-100 resize-none"
+                  placeholder="Enter text..."
+                />
+
+                <div className="space-y-1">
+                  <label className="block text-[11px] text-zinc-400">
+                    Font Family
+                  </label>
+                  <select
+                    value={selectedText.fontFamily}
+                    onChange={(e) =>
+                      pushText(
+                        { ...selectedText, fontFamily: e.target.value },
+                        true
+                      )
+                    }
+                    className="w-full rounded-lg bg-zinc-950 border border-zinc-800 px-2 py-1.5 text-xs text-zinc-200 outline-none focus:border-blue-500"
                   >
-                    {preset.name}
-                  </button>
-                ))}
+                    {GOOGLE_FONTS.map((f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.family} ({f.category})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-400">Font Size</span>
+                    <span className="font-mono text-[10px] text-zinc-400">
+                      {Math.round(selectedText.fontSize)} px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={16}
+                    max={180}
+                    step={1}
+                    value={selectedText.fontSize}
+                    onChange={(e) =>
+                      pushText(
+                        {
+                          ...selectedText,
+                          fontSize: parseFloat(e.target.value),
+                        },
+                        false
+                      )
+                    }
+                    onPointerUp={() => engineRef.current?.commit_text_edit()}
+                    onKeyUp={() => engineRef.current?.commit_text_edit()}
+                    onBlur={() => engineRef.current?.commit_text_edit()}
+                    className="w-full h-1.5 rounded-lg appearance-none bg-zinc-800 accent-blue-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-zinc-400">Text Color</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono text-zinc-400">
+                      {selectedText.color}
+                    </span>
+                    <label
+                      className="relative w-7 h-7 rounded-md border border-zinc-700 overflow-hidden cursor-pointer"
+                      style={{ backgroundColor: selectedText.color }}
+                    >
+                      <input
+                        type="color"
+                        value={selectedText.color}
+                        onChange={(e) =>
+                          pushText(
+                            { ...selectedText, color: e.target.value },
+                            false
+                          )
+                        }
+                        onBlur={() => engineRef.current?.commit_text_edit()}
+                        className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* Filter Presets (non-text layers) */}
+            {!selectedText && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-zinc-500">
+                  Quick Presets
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {FILTER_PRESETS.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => applyPreset(preset)}
+                      className="px-2 py-1.5 rounded-lg bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300 text-left transition-colors"
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Adjustment Sliders */}
             <div className="space-y-3">
-              {SLIDER_SPECS.map((spec) => {
+              {(selectedText
+                ? SLIDER_SPECS.filter((s) => s.key === "opacity")
+                : SLIDER_SPECS
+              ).map((spec) => {
                 const value = selectedAdjustments[spec.key];
                 const isModified = Math.abs(value - spec.defaultValue) > 0.001;
 

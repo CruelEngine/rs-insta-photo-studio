@@ -8,10 +8,12 @@ import {
   ImagePlus,
   Lock,
   Trash2,
+  Type,
   Unlock,
   Upload,
 } from "lucide-react";
 import { useEngine } from "../engine/EngineProvider";
+import { TEXT_PRESETS } from "../engine/fonts";
 import {
   originalBlobRegistry,
   uploadImageFileToEngine,
@@ -90,6 +92,46 @@ export function AssetDrawer() {
           <Frame className="w-3.5 h-3.5" />
           Add Photo Frame
         </button>
+
+        <div className="space-y-1.5 pt-1">
+          <button
+            type="button"
+            disabled={!ready}
+            onClick={() =>
+              engineRef.current?.add_text_layer(
+                TEXT_PRESETS[0].content,
+                TEXT_PRESETS[0].fontFamily,
+                TEXT_PRESETS[0].fontSize,
+                TEXT_PRESETS[0].color
+              )
+            }
+            className="w-full flex items-center justify-center gap-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-200 text-xs font-medium py-2 px-3 transition-colors"
+          >
+            <Type className="w-3.5 h-3.5" />
+            Add Text
+          </button>
+
+          <div className="grid grid-cols-3 gap-1">
+            {TEXT_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={!ready}
+                onClick={() =>
+                  engineRef.current?.add_text_layer(
+                    preset.content,
+                    preset.fontFamily,
+                    preset.fontSize,
+                    preset.color
+                  )
+                }
+                className="rounded-md bg-zinc-950/80 hover:bg-zinc-800 border border-zinc-800 py-1 px-1.5 text-[10px] text-zinc-300 truncate disabled:opacity-40 transition-colors"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Uploaded media thumbnails */}

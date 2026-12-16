@@ -278,7 +278,7 @@ Each task below is independent, verifiable on its own, and committed separately 
   * Implement `history.rs` (command-pattern Undo/Redo), keyboard shortcuts, dirty-flag UI polling (`bridge.rs` + `useEditorStore`), and Z-order/lock/visibility controls.
 
 ### Phase 1C — Shaders, Hybrid Text, Templates & Autosave
-- [ ] **Task 9: Photo Adjustments Inspector & Canvas Background**
+- [x] **Task 9: Photo Adjustments Inspector & Canvas Background**
   * Connect `InspectorPanel` sliders (exposure, contrast, saturation, warmth, vignette, grain, corner radius, opacity) + background color.
 - [ ] **Task 10: Hybrid DOM Text Layer & `OffscreenCanvas` Rasterizer**
   * Add CSS-matrix-synced DOM text editing, Google Fonts loading (`document.fonts.ready`), and `textRasterizer.ts` for export.

@@ -67,6 +67,45 @@ impl From<PhotoAdjustments> for AdjustmentsSnapshot {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TextLayerSnapshot {
+    pub id: String,
+    pub name: String,
+    pub content: String,
+    pub font_family: String,
+    pub font_size: f32,
+    pub color: String,
+    pub opacity: f32,
+    pub visible: bool,
+    pub locked: bool,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub rotation_rad: f32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayNodeTransform {
+    pub id: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub rotation_rad: f32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlaySyncSnapshot {
+    pub scale: f32,
+    pub tx: f32,
+    pub ty: f32,
+    pub nodes: Vec<OverlayNodeTransform>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UiSnapshot {
     pub slide_count: u32,
     pub aspect_ratio: String,
@@ -78,9 +117,11 @@ pub struct UiSnapshot {
     pub selected_id: Option<String>,
     pub selected_name: Option<String>,
     pub selected_adjustments: Option<AdjustmentsSnapshot>,
+    pub selected_text: Option<TextLayerSnapshot>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub layers: Vec<LayerSummary>,
+    pub text_layers: Vec<TextLayerSnapshot>,
 }
 
 pub fn build_ui_snapshot(
@@ -115,6 +156,17 @@ pub fn build_ui_snapshot(
 
     let selected_node = selected.and_then(|id| scene.nodes.get(id));
 
+    let text_layers: Vec<TextLayerSnapshot> = scene
+        .z_order
+        .iter()
+        .filter_map(|&id| {
+            let node = scene.nodes.get(id)?;
+            node_to_text_snapshot(node)
+        })
+        .collect();
+
+    let selected_text = selected_node.and_then(node_to_text_snapshot);
+
     UiSnapshot {
         slide_count: scene.slide_count,
         aspect_ratio: scene.aspect_ratio.label().to_string(),
@@ -126,8 +178,70 @@ pub fn build_ui_snapshot(
         selected_id: selected_node.map(|n| node_id_to_string(n.id)),
         selected_name: selected_node.map(|n| n.name.clone()),
         selected_adjustments: selected_node.map(|n| AdjustmentsSnapshot::from(n.adjustments)),
+        selected_text,
         can_undo: history.can_undo(),
         can_redo: history.can_redo(),
         layers,
+        text_layers,
+    }
+}
+
+fn node_to_text_snapshot(node: &engine_core::SceneNode) -> Option<TextLayerSnapshot> {
+    let NodeContent::Text {
+        content,
+        font_family,
+        font_size,
+        color,
+        ..
+    } = &node.content
+    else {
+        return None;
+    };
+    let eff = node.transform.effective_size();
+    Some(TextLayerSnapshot {
+        id: node_id_to_string(node.id),
+        name: node.name.clone(),
+        content: content.clone(),
+        font_family: font_family.clone(),
+        font_size: *font_size,
+        color: format_hex_color(*color),
+        opacity: node.adjustments.opacity,
+        visible: node.visible,
+        locked: node.locked,
+        x: node.transform.position.x,
+        y: node.transform.position.y,
+        width: eff.x,
+        height: eff.y,
+        rotation_rad: node.transform.rotation_rad,
+    })
+}
+
+pub fn build_overlay_sync(scene: &Scene, camera: &Camera2D) -> OverlaySyncSnapshot {
+    let (scale, tx, ty) = camera.css_overlay_transform();
+    let nodes = scene
+        .z_order
+        .iter()
+        .filter_map(|&id| {
+            let node = scene.nodes.get(id)?;
+            if !node.visible || !matches!(node.content, NodeContent::Text { .. }) {
+                return None;
+            }
+            let eff = node.transform.effective_size();
+            Some(OverlayNodeTransform {
+                id: node_id_to_string(id),
+                x: node.transform.position.x,
+                y: node.transform.position.y,
+                width: eff.x,
+                height: eff.y,
+                rotation_rad: node.transform.rotation_rad,
+            })
+        })
+        .collect();
+
+    OverlaySyncSnapshot {
+        scale,
+        tx,
+        ty,
+        nodes,
     }
 }

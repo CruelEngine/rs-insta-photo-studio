@@ -22,6 +22,23 @@ export interface PhotoAdjustments {
   opacity: number;
 }
 
+export interface TextLayerState {
+  id: string;
+  name: string;
+  content: string;
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  opacity: number;
+  visible: boolean;
+  locked: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotationRad: number;
+}
+
 export interface UiSnapshot {
   slideCount: number;
   aspectRatio: AspectRatioLabel;
@@ -33,9 +50,11 @@ export interface UiSnapshot {
   selectedId: string | null;
   selectedName?: string | null;
   selectedAdjustments?: PhotoAdjustments | null;
+  selectedText?: TextLayerState | null;
   canUndo: boolean;
   canRedo: boolean;
   layers: LayerSummary[];
+  textLayers: TextLayerState[];
 }
 
 interface EditorState {
@@ -51,12 +70,16 @@ interface EditorState {
   selectedId: string | null;
   selectedName: string | null;
   selectedAdjustments: PhotoAdjustments | null;
+  selectedText: TextLayerState | null;
+  editingTextId: string | null;
   canUndo: boolean;
   canRedo: boolean;
   layers: LayerSummary[];
+  textLayers: TextLayerState[];
   assets: UploadedAssetInfo[];
   setReady: (ready: boolean) => void;
   setError: (error: string | null) => void;
+  setEditingTextId: (id: string | null) => void;
   applySnapshot: (snapshot: UiSnapshot) => void;
   registerAsset: (asset: UploadedAssetInfo) => void;
 }
@@ -74,14 +97,18 @@ export const useEditorStore = create<EditorState>((set) => ({
   selectedId: null,
   selectedName: null,
   selectedAdjustments: null,
+  selectedText: null,
+  editingTextId: null,
   canUndo: false,
   canRedo: false,
   layers: [],
+  textLayers: [],
   assets: [],
   setReady: (ready) => set({ ready }),
   setError: (error) => set({ error }),
+  setEditingTextId: (editingTextId) => set({ editingTextId }),
   applySnapshot: (snapshot) =>
-    set({
+    set((state) => ({
       slideCount: snapshot.slideCount,
       aspectRatio: snapshot.aspectRatio,
       zoomPercent: snapshot.zoomPercent,
@@ -92,10 +119,16 @@ export const useEditorStore = create<EditorState>((set) => ({
       selectedId: snapshot.selectedId ?? null,
       selectedName: snapshot.selectedName ?? null,
       selectedAdjustments: snapshot.selectedAdjustments ?? null,
+      selectedText: snapshot.selectedText ?? null,
+      editingTextId:
+        state.editingTextId && snapshot.selectedId === state.editingTextId
+          ? state.editingTextId
+          : null,
       canUndo: snapshot.canUndo,
       canRedo: snapshot.canRedo,
       layers: snapshot.layers,
-    }),
+      textLayers: snapshot.textLayers ?? [],
+    })),
   registerAsset: (asset) =>
     set((state) => {
       if (state.assets.some((a) => a.hash === asset.hash)) {
