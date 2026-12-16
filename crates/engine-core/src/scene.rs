@@ -80,6 +80,22 @@ impl Default for PhotoAdjustments {
     }
 }
 
+impl PhotoAdjustments {
+    /// Clamps every adjustment parameter to its supported shader range.
+    pub fn clamped(self) -> Self {
+        Self {
+            exposure: self.exposure.clamp(-1.0, 1.0),
+            contrast: self.contrast.clamp(-0.5, 0.5),
+            saturation: self.saturation.clamp(-1.0, 1.0),
+            warmth: self.warmth.clamp(-1.0, 1.0),
+            vignette: self.vignette.clamp(0.0, 1.0),
+            grain: self.grain.clamp(0.0, 1.0),
+            border_radius: self.border_radius.clamp(0.0, 1000.0),
+            opacity: self.opacity.clamp(0.0, 1.0),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum NodeContent {
     Image {
@@ -551,5 +567,31 @@ mod tests {
         assert_eq!(scene.slide_count, 4);
         assert_eq!(scene.z_order.len(), 2);
         assert_eq!(scene.slide_index_at(1500.0), 1);
+    }
+
+    #[test]
+    fn photo_adjustments_clamp_and_hex_roundtrip() {
+        let clamped = PhotoAdjustments {
+            exposure: 3.0,
+            contrast: -2.0,
+            saturation: 1.5,
+            warmth: -1.5,
+            vignette: 2.0,
+            grain: -0.2,
+            border_radius: -10.0,
+            opacity: 1.4,
+        }
+        .clamped();
+        assert_eq!(clamped.exposure, 1.0);
+        assert_eq!(clamped.contrast, -0.5);
+        assert_eq!(clamped.saturation, 1.0);
+        assert_eq!(clamped.warmth, -1.0);
+        assert_eq!(clamped.vignette, 1.0);
+        assert_eq!(clamped.grain, 0.0);
+        assert_eq!(clamped.border_radius, 0.0);
+        assert_eq!(clamped.opacity, 1.0);
+
+        let rgba = parse_hex_color("#1A2B3C");
+        assert_eq!(format_hex_color(rgba), "#1A2B3C");
     }
 }

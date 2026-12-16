@@ -11,14 +11,28 @@ export interface LayerSummary {
   locked: boolean;
 }
 
+export interface PhotoAdjustments {
+  exposure: number;
+  contrast: number;
+  saturation: number;
+  warmth: number;
+  vignette: number;
+  grain: number;
+  borderRadius: number;
+  opacity: number;
+}
+
 export interface UiSnapshot {
   slideCount: number;
   aspectRatio: AspectRatioLabel;
   zoomPercent: number;
   backendName: string;
+  backgroundColor: string;
   layerCount: number;
   hasSelection: boolean;
   selectedId: string | null;
+  selectedName?: string | null;
+  selectedAdjustments?: PhotoAdjustments | null;
   canUndo: boolean;
   canRedo: boolean;
   layers: LayerSummary[];
@@ -28,12 +42,15 @@ interface EditorState {
   ready: boolean;
   error: string | null;
   backendName: string;
+  backgroundColor: string;
   slideCount: number;
   aspectRatio: AspectRatioLabel;
   zoomPercent: number;
   layerCount: number;
   hasSelection: boolean;
   selectedId: string | null;
+  selectedName: string | null;
+  selectedAdjustments: PhotoAdjustments | null;
   canUndo: boolean;
   canRedo: boolean;
   layers: LayerSummary[];
@@ -48,12 +65,15 @@ export const useEditorStore = create<EditorState>((set) => ({
   ready: false,
   error: null,
   backendName: "",
+  backgroundColor: "#F5F1EB",
   slideCount: 3,
   aspectRatio: "4:5",
   zoomPercent: 35,
   layerCount: 0,
   hasSelection: false,
   selectedId: null,
+  selectedName: null,
+  selectedAdjustments: null,
   canUndo: false,
   canRedo: false,
   layers: [],
@@ -66,9 +86,12 @@ export const useEditorStore = create<EditorState>((set) => ({
       aspectRatio: snapshot.aspectRatio,
       zoomPercent: snapshot.zoomPercent,
       backendName: snapshot.backendName,
+      backgroundColor: snapshot.backgroundColor,
       layerCount: snapshot.layerCount,
       hasSelection: snapshot.hasSelection,
       selectedId: snapshot.selectedId ?? null,
+      selectedName: snapshot.selectedName ?? null,
+      selectedAdjustments: snapshot.selectedAdjustments ?? null,
       canUndo: snapshot.canUndo,
       canRedo: snapshot.canRedo,
       layers: snapshot.layers,

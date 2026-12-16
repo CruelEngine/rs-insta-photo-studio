@@ -1,4 +1,6 @@
-use engine_core::{Camera2D, HistoryStack, NodeContent, NodeId, Scene};
+use engine_core::{
+    format_hex_color, Camera2D, HistoryStack, NodeContent, NodeId, PhotoAdjustments, Scene,
+};
 use serde::Serialize;
 use slotmap::{Key, KeyData};
 
@@ -37,14 +39,45 @@ pub struct LayerSummary {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AdjustmentsSnapshot {
+    pub exposure: f32,
+    pub contrast: f32,
+    pub saturation: f32,
+    pub warmth: f32,
+    pub vignette: f32,
+    pub grain: f32,
+    pub border_radius: f32,
+    pub opacity: f32,
+}
+
+impl From<PhotoAdjustments> for AdjustmentsSnapshot {
+    fn from(adj: PhotoAdjustments) -> Self {
+        Self {
+            exposure: adj.exposure,
+            contrast: adj.contrast,
+            saturation: adj.saturation,
+            warmth: adj.warmth,
+            vignette: adj.vignette,
+            grain: adj.grain,
+            border_radius: adj.border_radius,
+            opacity: adj.opacity,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UiSnapshot {
     pub slide_count: u32,
     pub aspect_ratio: String,
     pub zoom_percent: u32,
     pub backend_name: String,
+    pub background_color: String,
     pub layer_count: usize,
     pub has_selection: bool,
     pub selected_id: Option<String>,
+    pub selected_name: Option<String>,
+    pub selected_adjustments: Option<AdjustmentsSnapshot>,
     pub can_undo: bool,
     pub can_redo: bool,
     pub layers: Vec<LayerSummary>,
@@ -80,14 +113,19 @@ pub fn build_ui_snapshot(
         })
         .collect();
 
+    let selected_node = selected.and_then(|id| scene.nodes.get(id));
+
     UiSnapshot {
         slide_count: scene.slide_count,
         aspect_ratio: scene.aspect_ratio.label().to_string(),
         zoom_percent: (camera.zoom * 100.0).round().max(1.0) as u32,
         backend_name: backend_name.to_string(),
+        background_color: format_hex_color(scene.background_color),
         layer_count: scene.z_order.len(),
-        has_selection: selected.is_some(),
-        selected_id: selected.map(node_id_to_string),
+        has_selection: selected_node.is_some(),
+        selected_id: selected_node.map(|n| node_id_to_string(n.id)),
+        selected_name: selected_node.map(|n| n.name.clone()),
+        selected_adjustments: selected_node.map(|n| AdjustmentsSnapshot::from(n.adjustments)),
         can_undo: history.can_undo(),
         can_redo: history.can_redo(),
         layers,

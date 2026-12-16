@@ -3,8 +3,8 @@ pub mod input;
 pub mod loader;
 
 use engine_core::{
-    AspectRatio, Camera2D, Command, HistoryStack, NodeContent, NodeId, PhotoAdjustments,
-    Renderer, Scene, Transform2D,
+    parse_hex_color, AspectRatio, Camera2D, Command, HistoryStack, NodeContent, NodeId,
+    PhotoAdjustments, Renderer, Scene, Transform2D,
 };
 use glam::Vec2;
 use wasm_bindgen::prelude::*;
@@ -31,6 +31,8 @@ pub struct CanvasEngine {
     history: HistoryStack,
     input: InputController,
     selected: Option<NodeId>,
+    pending_adjustments: Option<(NodeId, PhotoAdjustments)>,
+    pending_background: Option<[f32; 4]>,
     dirty: DirtyFlags,
     last_frame_ms: f64,
 }
@@ -72,6 +74,8 @@ impl CanvasEngine {
                 history: HistoryStack::new(100),
                 input: InputController::default(),
                 selected: None,
+                pending_adjustments: None,
+                pending_background: None,
                 dirty: DirtyFlags {
                     render: true,
                     ui: true,
@@ -231,6 +235,8 @@ impl CanvasEngine {
     }
 
     pub fn undo(&mut self) {
+        self.pending_adjustments = None;
+        self.pending_background = None;
         if self.history.can_undo() {
             self.selected = self.history.undo(&mut self.scene);
             self.dirty.mark_all();
@@ -238,6 +244,8 @@ impl CanvasEngine {
     }
 
     pub fn redo(&mut self) {
+        self.pending_adjustments = None;
+        self.pending_background = None;
         if self.history.can_redo() {
             self.selected = self.history.redo(&mut self.scene);
             self.dirty.mark_all();
@@ -245,12 +253,16 @@ impl CanvasEngine {
     }
 
     pub fn select_layer(&mut self, id_str: Option<String>) {
+        self.pending_adjustments = None;
         self.selected = id_str.and_then(|s| parse_node_id(&s));
         self.dirty.mark_all();
     }
 
     pub fn delete_layer(&mut self, id_str: &str) {
         if let Some(id) = parse_node_id(id_str) {
+            if self.pending_adjustments.is_some_and(|(pid, _)| pid == id) {
+                self.pending_adjustments = None;
+            }
             if let Some(snapshot) = self.scene.remove_node(id) {
                 self.history.push(Command::RemoveNode {
                     id,
@@ -265,6 +277,7 @@ impl CanvasEngine {
     }
 
     pub fn delete_selected(&mut self) {
+        self.pending_adjustments = None;
         if let Some(id) = self.selected.take() {
             if let Some(snapshot) = self.scene.remove_node(id) {
                 self.history.push(Command::RemoveNode {
@@ -428,6 +441,106 @@ impl CanvasEngine {
                 });
                 self.camera.fit_bounds(self.scene.world_bounds(), 56.0);
                 self.dirty.mark_all();
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_selected_adjustments(
+        &mut self,
+        exposure: f32,
+        contrast: f32,
+        saturation: f32,
+        warmth: f32,
+        vignette: f32,
+        grain: f32,
+        border_radius: f32,
+        opacity: f32,
+        commit: bool,
+    ) {
+        let Some(id) = self.selected else {
+            return;
+        };
+        let Some(node) = self.scene.get_mut(id) else {
+            return;
+        };
+
+        if !self
+            .pending_adjustments
+            .is_some_and(|(pending_id, _)| pending_id == id)
+        {
+            self.pending_adjustments = Some((id, node.adjustments));
+        }
+
+        node.adjustments = PhotoAdjustments {
+            exposure,
+            contrast,
+            saturation,
+            warmth,
+            vignette,
+            grain,
+            border_radius,
+            opacity,
+        }
+        .clamped();
+        self.dirty.mark_all();
+
+        if commit {
+            self.commit_selected_adjustments();
+        }
+    }
+
+    pub fn commit_selected_adjustments(&mut self) {
+        if let Some((id, before)) = self.pending_adjustments.take() {
+            if let Some(node) = self.scene.get(id) {
+                let after = node.adjustments;
+                if before != after {
+                    self.history.push(Command::UpdateAdjustments {
+                        id,
+                        before,
+                        after,
+                    });
+                    self.dirty.ui = true;
+                }
+            }
+        }
+    }
+
+    pub fn reset_selected_adjustments(&mut self) {
+        let d = PhotoAdjustments::default();
+        self.set_selected_adjustments(
+            d.exposure,
+            d.contrast,
+            d.saturation,
+            d.warmth,
+            d.vignette,
+            d.grain,
+            d.border_radius,
+            d.opacity,
+            true,
+        );
+    }
+
+    pub fn set_background_color(&mut self, hex: &str, commit: bool) {
+        let after = parse_hex_color(hex);
+        if self.pending_background.is_none() {
+            self.pending_background = Some(self.scene.background_color);
+        }
+        self.scene.background_color = after;
+        self.dirty.mark_all();
+
+        if commit {
+            self.commit_background_color();
+        }
+    }
+
+    pub fn commit_background_color(&mut self) {
+        if let Some(before) = self.pending_background.take() {
+            let after = self.scene.background_color;
+            if before != after {
+                self.history
+                    .push(Command::SetBackgroundColor { before, after });
+                self.dirty.ui = true;
             }
         }
     }
