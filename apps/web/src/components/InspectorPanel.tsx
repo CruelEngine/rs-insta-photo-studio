@@ -155,7 +155,11 @@ const FILTER_PRESETS: FilterPreset[] = [
   },
 ];
 
-export function InspectorPanel() {
+export function InspectorPanel({
+  variant = "sidebar",
+}: {
+  variant?: "sidebar" | "sheet";
+} = {}) {
   const { engineRef } = useEngine();
   const ready = useEditorStore((s) => s.ready);
   const backgroundColor = useEditorStore((s) => s.backgroundColor);
@@ -200,7 +204,13 @@ export function InspectorPanel() {
   };
 
   return (
-    <aside className="w-72 shrink-0 border-l border-zinc-800 bg-zinc-900/80 flex flex-col overflow-hidden">
+    <aside
+      className={
+        variant === "sidebar"
+          ? "hidden md:flex w-72 shrink-0 border-l border-zinc-800 bg-zinc-900/80 flex-col overflow-hidden"
+          : "flex w-full flex-1 min-h-0 flex-col overflow-hidden"
+      }
+    >
       {/* Canvas Background Section */}
       <div className="p-3 border-b border-zinc-800 space-y-2.5">
         <div className="flex items-center justify-between">

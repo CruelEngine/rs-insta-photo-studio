@@ -213,27 +213,29 @@ export function Toolbar() {
       : null;
 
   return (
-    <header className="h-12 shrink-0 border-b border-zinc-800 bg-zinc-900/95 px-3 flex items-center justify-between gap-3 z-10">
-      <div className="flex items-center gap-2.5">
-        <span className="font-semibold text-sm tracking-tight text-zinc-100">
-          SCRL Studio
-        </span>
-        {backendName && (
-          <span className="hidden md:inline-block text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700/70">
-            {backendName}
+    <header className="pt-safe px-safe shrink-0 border-b border-zinc-800 bg-zinc-900/95 z-20">
+      <div className="h-12 px-2.5 sm:px-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="font-semibold text-sm tracking-tight text-zinc-100">
+            <span className="sm:hidden">SCRL</span>
+            <span className="hidden sm:inline">SCRL Studio</span>
           </span>
-        )}
-        {savedLabel && (
-          <span className="hidden lg:inline-flex items-center gap-1 text-[11px] text-zinc-500">
-            {saveStatus === "saved" && (
-              <Check className="w-3 h-3 text-emerald-500" />
-            )}
-            {savedLabel}
-          </span>
-        )}
-      </div>
+          {backendName && (
+            <span className="hidden md:inline-block text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700/70">
+              {backendName}
+            </span>
+          )}
+          {savedLabel && (
+            <span className="hidden lg:inline-flex items-center gap-1 text-[11px] text-zinc-500">
+              {saveStatus === "saved" && (
+                <Check className="w-3 h-3 text-emerald-500" />
+              )}
+              {savedLabel}
+            </span>
+          )}
+        </div>
 
-      <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 overflow-x-auto no-scrollbar py-1">
         {/* Undo / Redo */}
         <div className="flex items-center gap-0.5 bg-zinc-950 border border-zinc-800 rounded-lg px-1 py-1">
           <button
@@ -306,7 +308,7 @@ export function Toolbar() {
 
       {/* Zoom & Export controls */}
       <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1">
+        <div className="hidden sm:flex items-center gap-1 bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1">
           <button
             type="button"
             title="Zoom out"
@@ -336,7 +338,7 @@ export function Toolbar() {
           </button>
         </div>
 
-        <div className="relative" ref={popoverRef}>
+        <div className="relative shrink-0" ref={popoverRef}>
           <button
             type="button"
             disabled={!ready}
@@ -344,14 +346,14 @@ export function Toolbar() {
               setExportStatus(null);
               setExportOpen((v) => !v);
             }}
-            className="flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium px-3 py-1.5 transition-colors"
+            className="flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium px-2.5 sm:px-3 py-1.5 transition-colors"
           >
             <Download className="w-3.5 h-3.5" />
-            Export
+            <span>Export</span>
           </button>
 
           {exportOpen && (
-            <div className="absolute right-0 mt-2 w-80 rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl p-3.5 space-y-3 z-50">
+            <div className="fixed inset-x-3 top-14 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80 rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl p-3.5 space-y-3 z-50">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-zinc-100">
                   Export ({slideCount}{" "}
@@ -611,6 +613,7 @@ export function Toolbar() {
             </div>
           )}
         </div>
+      </div>
       </div>
     </header>
   );

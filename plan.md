@@ -288,7 +288,7 @@ Each task below is independent, verifiable on its own, and committed separately 
 ### Phase 1D — Export Engine & Mobile Polish
 - [x] **Task 12: Multi-Slide Offscreen Image Slicer & ZIP / Web Share Export**
   * Implement `export/slicer.rs` (sequential full-resolution render per slide, JPEG/PNG encoding, `.zip` download, `navigator.share()`).
-- [ ] **Task 13: Scrolling Panorama MP4 Reel Export (`WebCodecs`)**
+- [x] **Task 13: Scrolling Panorama MP4 Reel Export (`WebCodecs`)**
   * Pan virtual camera along cubic ease-in-out curve into `VideoEncoder` + `mp4-muxer`.
 - [ ] **Task 14: Mobile Web UX Polish & Production Build**
   * Add responsive bottom-sheet drawers, safe-area insets, touch polish, and verify `npm run build`.

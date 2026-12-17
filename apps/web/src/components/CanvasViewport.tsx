@@ -66,6 +66,19 @@ export function CanvasViewport() {
   }, [engineRef]);
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    // Prevent iOS Safari native pinch-zoom gesture from hijacking 2-finger canvas zoom
+    const preventGesture = (e: Event) => e.preventDefault();
+    canvas.addEventListener("gesturestart", preventGesture, { passive: false });
+    canvas.addEventListener("gesturechange", preventGesture, { passive: false });
+    return () => {
+      canvas.removeEventListener("gesturestart", preventGesture);
+      canvas.removeEventListener("gesturechange", preventGesture);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const engine = engineRef.current;
@@ -131,7 +144,7 @@ export function CanvasViewport() {
 
   return (
     <div
-      className="relative flex-1 w-full h-full overflow-hidden bg-zinc-950"
+      className="relative flex-1 w-full h-full overflow-hidden bg-zinc-950 touch-none select-none"
       onDragOver={(e) => {
         e.preventDefault();
         if (!dragOver) setDragOver(true);
@@ -143,6 +156,7 @@ export function CanvasViewport() {
         ref={canvasRef}
         style={{ cursor }}
         className="w-full h-full block touch-none"
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           const { x, y } = toLocalCoords(e.clientX, e.clientY);

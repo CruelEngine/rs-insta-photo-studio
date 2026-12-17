@@ -22,7 +22,11 @@ import {
 import { STARTER_TEMPLATES, StarterTemplate } from "../templates/starterTemplates";
 import { useEditorStore } from "../store/useEditorStore";
 
-export function AssetDrawer() {
+export function AssetDrawer({
+  variant = "sidebar",
+}: {
+  variant?: "sidebar" | "sheet";
+} = {}) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { engineRef } = useEngine();
   const ready = useEditorStore((s) => s.ready);
@@ -30,6 +34,7 @@ export function AssetDrawer() {
   const layers = useEditorStore((s) => s.layers);
   const selectedId = useEditorStore((s) => s.selectedId);
   const registerAsset = useEditorStore((s) => s.registerAsset);
+  const setMobileSheet = useEditorStore((s) => s.setMobileSheet);
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<"media" | "templates">("media");
 
@@ -37,6 +42,7 @@ export function AssetDrawer() {
     const engine = engineRef.current;
     if (!engine) return;
     engine.load_template_json(JSON.stringify(template));
+    if (variant === "sheet") setMobileSheet("none");
   };
 
   const handleFiles = async (files: FileList | null) => {
@@ -67,7 +73,13 @@ export function AssetDrawer() {
   };
 
   return (
-    <aside className="w-64 shrink-0 border-r border-zinc-800 bg-zinc-900/80 flex flex-col overflow-hidden">
+    <aside
+      className={
+        variant === "sidebar"
+          ? "hidden md:flex w-64 shrink-0 border-r border-zinc-800 bg-zinc-900/80 flex-col overflow-hidden"
+          : "flex w-full flex-1 min-h-0 flex-col overflow-hidden"
+      }
+    >
       <div className="p-2 border-b border-zinc-800 grid grid-cols-2 gap-1 bg-zinc-950/50">
         <button
           type="button"

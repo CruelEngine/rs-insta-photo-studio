@@ -57,6 +57,8 @@ export interface UiSnapshot {
   textLayers: TextLayerState[];
 }
 
+export type MobileSheet = "none" | "assets" | "inspector";
+
 interface EditorState {
   ready: boolean;
   error: string | null;
@@ -72,6 +74,7 @@ interface EditorState {
   selectedAdjustments: PhotoAdjustments | null;
   selectedText: TextLayerState | null;
   editingTextId: string | null;
+  mobileSheet: MobileSheet;
   canUndo: boolean;
   canRedo: boolean;
   layers: LayerSummary[];
@@ -83,6 +86,7 @@ interface EditorState {
   setReady: (ready: boolean) => void;
   setError: (error: string | null) => void;
   setEditingTextId: (id: string | null) => void;
+  setMobileSheet: (sheet: MobileSheet) => void;
   setSaveStatus: (status: "idle" | "saving" | "saved", lastSavedAt?: number | null) => void;
   applySnapshot: (snapshot: UiSnapshot) => void;
   registerAsset: (asset: UploadedAssetInfo) => void;
@@ -103,6 +107,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   selectedAdjustments: null,
   selectedText: null,
   editingTextId: null,
+  mobileSheet: "none",
   canUndo: false,
   canRedo: false,
   layers: [],
@@ -114,6 +119,7 @@ export const useEditorStore = create<EditorState>((set) => ({
   setReady: (ready) => set({ ready }),
   setError: (error) => set({ error }),
   setEditingTextId: (editingTextId) => set({ editingTextId }),
+  setMobileSheet: (mobileSheet) => set({ mobileSheet }),
   setSaveStatus: (saveStatus, lastSavedAt) =>
     set((state) => ({
       saveStatus,
