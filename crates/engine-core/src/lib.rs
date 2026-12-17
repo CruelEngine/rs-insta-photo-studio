@@ -1,4 +1,5 @@
 pub mod camera;
+pub mod export;
 pub mod history;
 pub mod renderer;
 pub mod scene;
@@ -6,6 +7,10 @@ pub mod snapping;
 pub mod transform;
 
 pub use camera::Camera2D;
+pub use export::{
+    begin_slide_readback, build_zip_archive, slice_scene_to_slides, ExportError, ExportFormat,
+    ExportedSlide, SlideReadbackJob,
+};
 pub use history::{Command, HistoryStack};
 pub use renderer::{GuideSegment, RenderError, Renderer};
 pub use scene::{

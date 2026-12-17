@@ -2,9 +2,12 @@ pub mod bridge;
 pub mod input;
 pub mod loader;
 
+use std::collections::HashMap;
+
 use engine_core::{
-    parse_hex_color, AspectRatio, Camera2D, Command, HistoryStack, NodeContent, NodeId,
-    PhotoAdjustments, Renderer, Scene, SceneNode, Transform2D,
+    begin_slide_readback, build_zip_archive, parse_hex_color, AspectRatio, Camera2D, Command,
+    ExportFormat, ExportedSlide, HistoryStack, NodeContent, NodeId, PhotoAdjustments, Renderer,
+    Scene, SceneNode, SlideReadbackJob, Transform2D,
 };
 use glam::Vec2;
 use wasm_bindgen::prelude::*;
@@ -36,6 +39,7 @@ pub struct CanvasEngine {
     pending_adjustments: Option<(NodeId, PhotoAdjustments)>,
     pending_background: Option<[f32; 4]>,
     pending_node_replace: Option<(NodeId, SceneNode)>,
+    export_overrides: HashMap<String, String>,
     dirty: DirtyFlags,
     overlay_dirty: bool,
     last_frame_ms: f64,
@@ -81,6 +85,7 @@ impl CanvasEngine {
                 pending_adjustments: None,
                 pending_background: None,
                 pending_node_replace: None,
+                export_overrides: HashMap::new(),
                 dirty: DirtyFlags {
                     render: true,
                     ui: true,
@@ -759,6 +764,70 @@ impl CanvasEngine {
         Ok(hash)
     }
 
+    pub fn max_texture_dimension(&self) -> u32 {
+        self.renderer.device.limits().max_texture_dimension_2d
+    }
+
+    pub fn upload_export_override_rgba(
+        &mut self,
+        proxy_hash: &str,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<(), JsValue> {
+        if width == 0 || height == 0 {
+            return Err(JsValue::from_str("Invalid export override dimensions"));
+        }
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| JsValue::from_str("Export override dimensions overflow"))?;
+        if rgba.len() != expected {
+            return Err(JsValue::from_str("Export override RGBA length mismatch"));
+        }
+        let full_hash = self.renderer.upload_rgba(rgba, width, height);
+        self.export_overrides
+            .insert(proxy_hash.to_string(), full_hash);
+        Ok(())
+    }
+
+    pub fn clear_export_overrides(&mut self) {
+        self.export_overrides.clear();
+        for node in self.scene.nodes.values_mut() {
+            if let NodeContent::Text { raster_hash, .. } = &mut node.content {
+                *raster_hash = None;
+            }
+        }
+        let active = self.scene.referenced_textures();
+        self.renderer.textures.evict_unused(&active);
+    }
+
+    pub fn render_slide_for_export(
+        &self,
+        slide_index: u32,
+        format: &str,
+        scale: u32,
+        quality: u8,
+    ) -> Result<SlideExportHandle, JsValue> {
+        if slide_index >= self.scene.slide_count {
+            return Err(JsValue::from_str("Slide index out of bounds"));
+        }
+        let mut export_scene = self.scene.clone();
+        if !self.export_overrides.is_empty() {
+            for node in export_scene.nodes.values_mut() {
+                if let NodeContent::Image { texture_hash, .. } = &mut node.content {
+                    if let Some(full_hash) = self.export_overrides.get(texture_hash) {
+                        *texture_hash = full_hash.clone();
+                    }
+                }
+            }
+        }
+        let fmt = ExportFormat::from_str_with_quality(format, quality);
+        let job = begin_slide_readback(&self.renderer, &export_scene, slide_index, fmt, scale)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(SlideExportHandle { job: Some(job) })
+    }
+
     /// Returns a UI snapshot object only when discrete UI state changed, else `undefined`.
     pub fn poll_ui_state(&mut self) -> JsValue {
         if !self.dirty.ui {
@@ -786,30 +855,146 @@ impl CanvasEngine {
     }
 }
 
+#[wasm_bindgen]
+pub struct SlideExportHandle {
+    job: Option<SlideReadbackJob>,
+}
+
+#[wasm_bindgen]
+impl SlideExportHandle {
+    pub async fn finish(mut self) -> Result<EncodedSlideResult, JsValue> {
+        let job = self
+            .job
+            .take()
+            .ok_or_else(|| JsValue::from_str("Slide export handle already consumed"))?;
+        let slide = job
+            .finish()
+            .await
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(EncodedSlideResult { slide })
+    }
+}
+
+#[wasm_bindgen]
+pub struct EncodedSlideResult {
+    slide: ExportedSlide,
+}
+
+#[wasm_bindgen]
+impl EncodedSlideResult {
+    pub fn filename(&self) -> String {
+        self.slide.filename.clone()
+    }
+
+    pub fn mime_type(&self) -> String {
+        self.slide.mime_type.clone()
+    }
+
+    pub fn width(&self) -> u32 {
+        self.slide.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.slide.height
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        self.slide.bytes.clone()
+    }
+}
+
+#[wasm_bindgen]
+pub struct ExportZipBuilder {
+    slides: Vec<ExportedSlide>,
+}
+
+#[wasm_bindgen]
+impl ExportZipBuilder {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self { slides: Vec::new() }
+    }
+
+    pub fn add_slide(&mut self, result: &EncodedSlideResult) {
+        self.slides.push(result.slide.clone());
+    }
+
+    pub fn finish(self) -> Result<Vec<u8>, JsValue> {
+        build_zip_archive(&self.slides).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+}
+
+impl Default for ExportZipBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 async fn init_surface_and_adapter(
     canvas: HtmlCanvasElement,
 ) -> Result<(wgpu::Surface<'static>, wgpu::Adapter), JsValue> {
-    for backend in [wgpu::Backends::BROWSER_WEBGPU, wgpu::Backends::GL] {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: backend,
-            ..Default::default()
-        });
-        if let Ok(surface) = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())) {
-            if let Ok(adapter) = instance
-                .request_adapter(&wgpu::RequestAdapterOptions {
-                    power_preference: wgpu::PowerPreference::HighPerformance,
-                    compatible_surface: Some(&surface),
-                    force_fallback_adapter: false,
-                })
-                .await
-            {
-                return Ok((surface, adapter));
+    let mut errors: Vec<String> = Vec::new();
+
+    // Probe WebGPU adapter BEFORE calling create_surface(canvas), because calling
+    // canvas.getContext("webgpu") permanently prevents falling back to WebGL2 on the same <canvas>.
+    let webgpu_instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::BROWSER_WEBGPU,
+        ..Default::default()
+    });
+    match webgpu_instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        })
+        .await
+    {
+        Ok(_) => match webgpu_instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())) {
+            Ok(surface) => {
+                match webgpu_instance
+                    .request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: wgpu::PowerPreference::HighPerformance,
+                        compatible_surface: Some(&surface),
+                        force_fallback_adapter: false,
+                    })
+                    .await
+                {
+                    Ok(adapter) => return Ok((surface, adapter)),
+                    Err(e) => errors.push(format!("WebGPU adapter (surface): {e}")),
+                }
             }
-        }
+            Err(e) => errors.push(format!("WebGPU surface: {e}")),
+        },
+        Err(e) => errors.push(format!("WebGPU probe: {e}")),
     }
 
-    Err(JsValue::from_str(
-        "Neither WebGPU nor WebGL2 is available in this browser",
-    ))
+    // Fallback to WebGL2 (trying hardware first, then software fallback adapter).
+    let gl_instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::GL,
+        ..Default::default()
+    });
+    match gl_instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)) {
+        Ok(surface) => {
+            for fallback in [false, true] {
+                match gl_instance
+                    .request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: wgpu::PowerPreference::HighPerformance,
+                        compatible_surface: Some(&surface),
+                        force_fallback_adapter: fallback,
+                    })
+                    .await
+                {
+                    Ok(adapter) => return Ok((surface, adapter)),
+                    Err(e) => errors.push(format!("WebGL2 adapter (fallback={fallback}): {e}")),
+                }
+            }
+        }
+        Err(e) => errors.push(format!("WebGL2 surface: {e}")),
+    }
+
+    Err(JsValue::from_str(&format!(
+        "Neither WebGPU nor WebGL2 is available ({})",
+        errors.join("; ")
+    )))
 }

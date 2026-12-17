@@ -13,6 +13,8 @@ wgpu = { version = "25.0", default-features = false, features = ["wgsl"] }
 bytemuck = { version = "1.18", features = ["derive"] }
 blake3 = "1.5"
 thiserror = "1.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 approx = "0.5"
