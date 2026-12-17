@@ -286,7 +286,7 @@ Each task below is independent, verifiable on its own, and committed separately 
   * Add starter JSON templates (with placeholder frames) + local project persistence via `IndexedDB`.
 
 ### Phase 1D — Export Engine & Mobile Polish
-- [ ] **Task 12: Multi-Slide Offscreen Image Slicer & ZIP / Web Share Export**
+- [x] **Task 12: Multi-Slide Offscreen Image Slicer & ZIP / Web Share Export**
   * Implement `export/slicer.rs` (sequential full-resolution render per slide, JPEG/PNG encoding, `.zip` download, `navigator.share()`).
 - [ ] **Task 13: Scrolling Panorama MP4 Reel Export (`WebCodecs`)**
   * Pan virtual camera along cubic ease-in-out curve into `VideoEncoder` + `mp4-muxer`.

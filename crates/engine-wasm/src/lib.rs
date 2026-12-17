@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use engine_core::{
     begin_slide_readback, build_zip_archive, parse_hex_color, AspectRatio, Camera2D, Command,
-    ExportFormat, ExportedSlide, HistoryStack, NodeContent, NodeId, PhotoAdjustments, Renderer,
-    Scene, SceneNode, SlideReadbackJob, Transform2D,
+    ExportFormat, ExportedSlide, HistoryStack, NodeContent, NodeId, OffscreenFrameTarget,
+    PhotoAdjustments, Renderer, Scene, SceneNode, SlideReadbackJob, Transform2D,
 };
 use glam::Vec2;
 use wasm_bindgen::prelude::*;
@@ -802,16 +802,7 @@ impl CanvasEngine {
         self.renderer.textures.evict_unused(&active);
     }
 
-    pub fn render_slide_for_export(
-        &self,
-        slide_index: u32,
-        format: &str,
-        scale: u32,
-        quality: u8,
-    ) -> Result<SlideExportHandle, JsValue> {
-        if slide_index >= self.scene.slide_count {
-            return Err(JsValue::from_str("Slide index out of bounds"));
-        }
+    fn build_export_scene(&self) -> Scene {
         let mut export_scene = self.scene.clone();
         if !self.export_overrides.is_empty() {
             for node in export_scene.nodes.values_mut() {
@@ -822,10 +813,46 @@ impl CanvasEngine {
                 }
             }
         }
+        export_scene
+    }
+
+    pub fn render_slide_for_export(
+        &self,
+        slide_index: u32,
+        format: &str,
+        scale: u32,
+        quality: u8,
+    ) -> Result<SlideExportHandle, JsValue> {
+        if slide_index >= self.scene.slide_count {
+            return Err(JsValue::from_str("Slide index out of bounds"));
+        }
+        let export_scene = self.build_export_scene();
         let fmt = ExportFormat::from_str_with_quality(format, quality);
         let job = begin_slide_readback(&self.renderer, &export_scene, slide_index, fmt, scale)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(SlideExportHandle { job: Some(job) })
+    }
+
+    /// Creates a reusable offscreen target + scene snapshot for multi-frame MP4 reel export.
+    pub fn create_video_export_session(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<VideoExportSession, JsValue> {
+        let export_scene = self.build_export_scene();
+        let target = OffscreenFrameTarget::new(&self.renderer, width, height)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(VideoExportSession {
+            target,
+            scene: export_scene,
+        })
+    }
+
+    /// Synchronously renders one eased panorama frame into `session` without holding a borrow across `.await`.
+    pub fn render_video_pan_frame(&self, session: &VideoExportSession, progress_t: f32) {
+        session
+            .target
+            .render_pan_frame(&self.renderer, &session.scene, progress_t);
     }
 
     /// Returns a UI snapshot object only when discrete UI state changed, else `undefined`.
@@ -900,6 +927,30 @@ impl EncodedSlideResult {
 
     pub fn bytes(&self) -> Vec<u8> {
         self.slide.bytes.clone()
+    }
+}
+
+#[wasm_bindgen]
+pub struct VideoExportSession {
+    target: OffscreenFrameTarget,
+    scene: Scene,
+}
+
+#[wasm_bindgen]
+impl VideoExportSession {
+    pub fn width(&self) -> u32 {
+        self.target.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.target.height
+    }
+
+    pub async fn read_rgba_frame(&self) -> Result<Vec<u8>, JsValue> {
+        self.target
+            .read_rgba_frame()
+            .await
+            .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 }
 

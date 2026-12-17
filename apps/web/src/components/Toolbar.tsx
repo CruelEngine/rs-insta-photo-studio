@@ -3,6 +3,8 @@ import {
   Check,
   Download,
   FileArchive,
+  Film,
+  Images,
   Maximize2,
   Minus,
   Plus,
@@ -13,6 +15,12 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useEngine } from "../engine/EngineProvider";
+import {
+  exportPanoramaMp4Reel,
+  isWebCodecsSupported,
+  ReelExportProgress,
+  ReelResolution,
+} from "../engine/exportReel";
 import {
   ExportProgress,
   exportSlidesAsZip,
@@ -43,11 +51,17 @@ export function Toolbar() {
   const assets = useEditorStore((s) => s.assets);
 
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportTab, setExportTab] = useState<"images" | "reel">("images");
   const [exportFormat, setExportFormat] = useState<SlideExportFormat>("jpeg");
   const [exportScale, setExportScale] = useState<1 | 2>(1);
+  const [reelDuration, setReelDuration] = useState<number>(8);
+  const [reelFps, setReelFps] = useState<30 | 60>(60);
+  const [reelResolution, setReelResolution] = useState<ReelResolution>("720p");
+  const [reelProgressPct, setReelProgressPct] = useState<number | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const reelAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!exportOpen) return;
@@ -134,7 +148,59 @@ export function Toolbar() {
     }
   };
 
+  const handleReelExport = async () => {
+    const engine = engineRef.current;
+    if (!engine || exportBusy) return;
+    const abortController = new AbortController();
+    reelAbortRef.current = abortController;
+    setExportBusy(true);
+    setReelProgressPct(0);
+    setExportStatus("Preparing MP4 reel...");
+    try {
+      await exportPanoramaMp4Reel(
+        engine,
+        {
+          aspectRatio,
+          durationSecs: reelDuration,
+          fps: reelFps,
+          resolution: reelResolution,
+          textLayers,
+          assets,
+        },
+        (p: ReelExportProgress) => {
+          if (p.stage === "preparing") {
+            setExportStatus("Preparing high-res assets...");
+          } else if (p.stage === "encoding") {
+            const pct = Math.round((p.currentFrame / p.totalFrames) * 100);
+            setReelProgressPct(pct);
+            setExportStatus(
+              `Encoding frame ${p.currentFrame}/${p.totalFrames} (${pct}%)`
+            );
+          } else {
+            setReelProgressPct(100);
+            setExportStatus("Muxing .mp4 container...");
+          }
+        },
+        abortController.signal
+      );
+      setExportStatus("MP4 reel downloaded");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setExportStatus("Export cancelled");
+      } else {
+        setExportStatus(
+          err instanceof Error ? err.message : "MP4 export failed"
+        );
+      }
+    } finally {
+      reelAbortRef.current = null;
+      setReelProgressPct(null);
+      setExportBusy(false);
+    }
+  };
+
   const webShareSupported = isWebShareFilesSupported();
+  const webCodecsSupported = isWebCodecsSupported();
 
   const savedLabel =
     saveStatus === "saving"
@@ -285,101 +351,257 @@ export function Toolbar() {
           </button>
 
           {exportOpen && (
-            <div className="absolute right-0 mt-2 w-72 rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl p-3.5 space-y-3 z-50">
+            <div className="absolute right-0 mt-2 w-80 rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl p-3.5 space-y-3 z-50">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-zinc-100">
-                  Export Carousel ({slideCount}{" "}
+                  Export ({slideCount}{" "}
                   {slideCount === 1 ? "slide" : "slides"})
                 </span>
                 <span className="text-[11px] text-zinc-500">{aspectRatio}</span>
               </div>
 
-              {/* Format selector */}
-              <div className="space-y-1">
-                <div className="text-[11px] text-zinc-400">Image Format</div>
-                <div className="grid grid-cols-2 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
-                  <button
-                    type="button"
-                    disabled={exportBusy}
-                    onClick={() => setExportFormat("jpeg")}
-                    className={`py-1.5 text-xs rounded-md transition-colors ${
-                      exportFormat === "jpeg"
-                        ? "bg-blue-600 text-white font-medium"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    JPEG (92%)
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportBusy}
-                    onClick={() => setExportFormat("png")}
-                    className={`py-1.5 text-xs rounded-md transition-colors ${
-                      exportFormat === "png"
-                        ? "bg-blue-600 text-white font-medium"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    PNG (Lossless)
-                  </button>
-                </div>
-              </div>
-
-              {/* Resolution scale */}
-              <div className="space-y-1">
-                <div className="text-[11px] text-zinc-400">Resolution</div>
-                <div className="grid grid-cols-2 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
-                  <button
-                    type="button"
-                    disabled={exportBusy}
-                    onClick={() => setExportScale(1)}
-                    className={`py-1.5 text-xs rounded-md transition-colors ${
-                      exportScale === 1
-                        ? "bg-zinc-800 text-zinc-100 font-medium"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    1× Standard
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportBusy}
-                    onClick={() => setExportScale(2)}
-                    className={`py-1.5 text-xs rounded-md transition-colors ${
-                      exportScale === 2
-                        ? "bg-zinc-800 text-zinc-100 font-medium"
-                        : "text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    2× Ultra HD
-                  </button>
-                </div>
-              </div>
-
-              {/* Export action buttons */}
-              <div className="space-y-1.5 pt-1">
+              {/* Images vs MP4 Reel tab */}
+              <div className="grid grid-cols-2 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
                 <button
                   type="button"
                   disabled={exportBusy}
-                  onClick={handleZipExport}
-                  className="w-full flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium py-2 px-3 transition-colors"
+                  onClick={() => {
+                    setExportStatus(null);
+                    setExportTab("images");
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-md transition-colors ${
+                    exportTab === "images"
+                      ? "bg-zinc-800 text-zinc-100 font-medium"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
-                  <FileArchive className="w-3.5 h-3.5" />
-                  {exportBusy ? "Exporting..." : "Download .ZIP Archive"}
+                  <Images className="w-3.5 h-3.5" />
+                  Slides (.ZIP)
                 </button>
-
                 <button
                   type="button"
                   disabled={exportBusy}
-                  onClick={handleShareExport}
-                  className="w-full flex items-center justify-center gap-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-200 text-xs font-medium py-2 px-3 transition-colors"
+                  onClick={() => {
+                    setExportStatus(null);
+                    setExportTab("reel");
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-md transition-colors ${
+                    exportTab === "reel"
+                      ? "bg-zinc-800 text-zinc-100 font-medium"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
                 >
-                  <Share2 className="w-3.5 h-3.5" />
-                  {webShareSupported
-                    ? "Share Slides (OS Share Sheet)"
-                    : "Download Individual Frames"}
+                  <Film className="w-3.5 h-3.5" />
+                  MP4 Reel
                 </button>
               </div>
+
+              {exportTab === "images" ? (
+                <>
+                  {/* Format selector */}
+                  <div className="space-y-1">
+                    <div className="text-[11px] text-zinc-400">
+                      Image Format
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={() => setExportFormat("jpeg")}
+                        className={`py-1.5 text-xs rounded-md transition-colors ${
+                          exportFormat === "jpeg"
+                            ? "bg-blue-600 text-white font-medium"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        JPEG (92%)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={() => setExportFormat("png")}
+                        className={`py-1.5 text-xs rounded-md transition-colors ${
+                          exportFormat === "png"
+                            ? "bg-blue-600 text-white font-medium"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        PNG (Lossless)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Resolution scale */}
+                  <div className="space-y-1">
+                    <div className="text-[11px] text-zinc-400">Resolution</div>
+                    <div className="grid grid-cols-2 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={() => setExportScale(1)}
+                        className={`py-1.5 text-xs rounded-md transition-colors ${
+                          exportScale === 1
+                            ? "bg-zinc-800 text-zinc-100 font-medium"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        1× Standard
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={() => setExportScale(2)}
+                        className={`py-1.5 text-xs rounded-md transition-colors ${
+                          exportScale === 2
+                            ? "bg-zinc-800 text-zinc-100 font-medium"
+                            : "text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        2× Ultra HD
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Export action buttons */}
+                  <div className="space-y-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={exportBusy}
+                      onClick={handleZipExport}
+                      className="w-full flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium py-2 px-3 transition-colors"
+                    >
+                      <FileArchive className="w-3.5 h-3.5" />
+                      {exportBusy ? "Exporting..." : "Download .ZIP Archive"}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={exportBusy}
+                      onClick={handleShareExport}
+                      className="w-full flex items-center justify-center gap-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-200 text-xs font-medium py-2 px-3 transition-colors"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      {webShareSupported
+                        ? "Share Slides (OS Share Sheet)"
+                        : "Download Individual Frames"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Reel duration */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span>Pan Duration (Ease In-Out)</span>
+                      <span className="font-mono text-zinc-200">
+                        {reelDuration}s
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                      {[5, 8, 12, 15].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          disabled={exportBusy}
+                          onClick={() => setReelDuration(sec)}
+                          className={`py-1 text-xs rounded-md transition-colors ${
+                            reelDuration === sec
+                              ? "bg-blue-600 text-white font-medium"
+                              : "text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Frame rate & resolution */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <div className="text-[11px] text-zinc-400">FPS</div>
+                      <div className="grid grid-cols-2 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                        {([30, 60] as const).map((fps) => (
+                          <button
+                            key={fps}
+                            type="button"
+                            disabled={exportBusy}
+                            onClick={() => setReelFps(fps)}
+                            className={`py-1 text-xs rounded-md transition-colors ${
+                              reelFps === fps
+                                ? "bg-zinc-800 text-zinc-100 font-medium"
+                                : "text-zinc-400 hover:text-zinc-200"
+                            }`}
+                          >
+                            {fps}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-[11px] text-zinc-400">Quality</div>
+                      <div className="grid grid-cols-2 gap-1 bg-zinc-950 border border-zinc-800 rounded-lg p-0.5">
+                        {(["720p", "1080p"] as const).map((res) => (
+                          <button
+                            key={res}
+                            type="button"
+                            disabled={exportBusy}
+                            onClick={() => setReelResolution(res)}
+                            className={`py-1 text-xs rounded-md transition-colors ${
+                              reelResolution === res
+                                ? "bg-zinc-800 text-zinc-100 font-medium"
+                                : "text-zinc-400 hover:text-zinc-200"
+                            }`}
+                          >
+                            {res}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {!webCodecsSupported && (
+                    <div className="rounded-lg bg-amber-950/50 border border-amber-800/60 p-2 text-[11px] text-amber-200">
+                      WebCodecs VideoEncoder is unavailable in this browser.
+                      Use Chrome, Edge, or Safari 16.4+.
+                    </div>
+                  )}
+
+                  <div className="pt-1 space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={exportBusy || !webCodecsSupported}
+                      onClick={handleReelExport}
+                      className="w-full flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-medium py-2 px-3 transition-colors"
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      {exportBusy
+                        ? "Rendering MP4..."
+                        : "Export Scrolling .MP4 Reel"}
+                    </button>
+
+                    {exportBusy && (
+                      <button
+                        type="button"
+                        onClick={() => reelAbortRef.current?.abort()}
+                        className="w-full rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs py-1.5 px-3 transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+
+                  {reelProgressPct !== null && (
+                    <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                      <div
+                        className="h-full bg-blue-500 transition-all duration-100"
+                        style={{ width: `${reelProgressPct}%` }}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
 
               {exportStatus && (
                 <div className="text-[11px] text-center text-zinc-400 bg-zinc-950/80 border border-zinc-800 rounded-lg py-1.5 px-2">

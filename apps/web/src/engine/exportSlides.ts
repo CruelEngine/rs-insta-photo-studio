@@ -55,9 +55,9 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function prepareHighResScene(
+export async function prepareHighResScene(
   engine: CanvasEngine,
-  options: SlideExportOptions,
+  options: Pick<SlideExportOptions, "scale" | "textLayers" | "assets">,
   onProgress?: (p: ExportProgress) => void
 ): Promise<void> {
   if (options.textLayers.some((t) => t.visible)) {

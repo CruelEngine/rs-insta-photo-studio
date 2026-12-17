@@ -110,13 +110,22 @@ impl SlideReadbackJob {
     }
 }
 
-/// Computes an orthographic view-projection matrix framing slide `slide_index`
-/// strictly in `[i * slide_width, (i + 1) * slide_width] × [0, slide_height]`.
-pub fn slide_view_proj_matrix(scene: &Scene, slide_index: u32) -> Mat4 {
+/// Evaluates a smooth cubic ease-in-out curve for `t` in `[0.0, 1.0]`.
+pub fn cubic_ease_in_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        1.0 - (-2.0 * t + 2.0).powi(3) * 0.5
+    }
+}
+
+/// Computes an orthographic view-projection matrix framing a single slide-sized window
+/// whose left world edge starts at `pan_left_x`.
+pub fn pan_view_proj_matrix(scene: &Scene, pan_left_x: f32) -> Mat4 {
     let slide_w = scene.slide_width.max(1.0);
     let slide_h = scene.slide_height.max(1.0);
-    let left = slide_index as f32 * slide_w;
-    let center_x = left + slide_w * 0.5;
+    let center_x = pan_left_x + slide_w * 0.5;
     let center_y = slide_h * 0.5;
     let half_w = slide_w * 0.5;
     let half_h = slide_h * 0.5;
@@ -127,6 +136,148 @@ pub fn slide_view_proj_matrix(scene: &Scene, slide_index: u32) -> Mat4 {
         Vec4::new(0.0, 0.0, 0.5, 0.0),
         Vec4::new(-center_x / half_w, center_y / half_h, 0.5, 1.0),
     )
+}
+
+/// Computes an orthographic view-projection matrix framing slide `slide_index`
+/// strictly in `[i * slide_width, (i + 1) * slide_width] × [0, slide_height]`.
+pub fn slide_view_proj_matrix(scene: &Scene, slide_index: u32) -> Mat4 {
+    pan_view_proj_matrix(scene, slide_index as f32 * scene.slide_width.max(1.0))
+}
+
+/// Reusable offscreen render target + staging buffer for multi-frame video export.
+pub struct OffscreenFrameTarget {
+    device: wgpu::Device,
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    readback_buf: wgpu::Buffer,
+    pub width: u32,
+    pub height: u32,
+    padded_bytes_per_row: u32,
+    is_bgra: bool,
+}
+
+impl OffscreenFrameTarget {
+    /// Allocates a single reusable offscreen texture & readback buffer sized to `(width, height)`.
+    /// Dimensions are rounded down to even integers to satisfy H.264 / WebCodecs constraints.
+    pub fn new(renderer: &Renderer, width: u32, height: u32) -> Result<Self, ExportError> {
+        let max_dim = renderer.device.limits().max_texture_dimension_2d.max(256);
+        let mut out_w = width.min(max_dim) & !1;
+        let mut out_h = height.min(max_dim) & !1;
+        if out_w < 2 || out_h < 2 {
+            return Err(ExportError::InvalidDimensions(out_w, out_h));
+        }
+        out_w = out_w.max(2);
+        out_h = out_h.max(2);
+
+        let is_bgra = matches!(
+            renderer.format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
+
+        let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("scrl-video-frame-target"),
+            size: wgpu::Extent3d {
+                width: out_w,
+                height: out_h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: renderer.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let unpadded_bytes_per_row = out_w * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
+        let buffer_size = (padded_bytes_per_row as u64) * (out_h as u64);
+
+        let readback_buf = renderer.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("scrl-video-readback"),
+            size: buffer_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        Ok(Self {
+            device: renderer.device.clone(),
+            texture,
+            view,
+            readback_buf,
+            width: out_w,
+            height: out_h,
+            padded_bytes_per_row,
+            is_bgra,
+        })
+    }
+
+    /// Synchronously renders the scene at eased progress `progress_t` (`0.0..=1.0`)
+    /// from `x = 0` to `x = total_width - slide_width` and submits a GPU readback copy.
+    pub fn render_pan_frame(&self, renderer: &Renderer, scene: &Scene, progress_t: f32) {
+        let max_pan_x = (scene.total_width() - scene.slide_width).max(0.0);
+        let pan_left_x = cubic_ease_in_out(progress_t) * max_pan_x;
+        let vp = pan_view_proj_matrix(scene, pan_left_x);
+        let effective_zoom = self.width as f32 / scene.slide_width.max(1.0);
+
+        renderer.render_to_view(
+            &self.view,
+            vp,
+            effective_zoom,
+            scene,
+            None,
+            &[],
+            false,
+            true,
+        );
+
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("scrl-video-frame-copy"),
+            });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.readback_buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.padded_bytes_per_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        renderer.queue.submit(std::iter::once(encoder.finish()));
+    }
+
+    /// Awaits GPU buffer mapping and returns tightly packed RGBA8 pixel bytes.
+    pub async fn read_rgba_frame(&self) -> Result<Vec<u8>, ExportError> {
+        map_buffer_read_async(&self.device, &self.readback_buf).await?;
+        let rgba = {
+            let mapped = self.readback_buf.slice(..).get_mapped_range();
+            unpad_and_convert_to_rgba(
+                &mapped,
+                self.width,
+                self.height,
+                self.padded_bytes_per_row,
+                self.is_bgra,
+            )
+        };
+        self.readback_buf.unmap();
+        Ok(rgba)
+    }
 }
 
 fn compute_export_dimensions(
@@ -451,5 +602,25 @@ mod tests {
         ];
         let archive = build_zip_archive(&slides).unwrap();
         assert_eq!(&archive[0..4], &[0x50, 0x4B, 0x03, 0x04]);
+    }
+
+    #[test]
+    fn cubic_ease_and_pan_projection_endpoints() {
+        assert_relative_eq!(cubic_ease_in_out(0.0), 0.0, epsilon = 1e-6);
+        assert_relative_eq!(cubic_ease_in_out(0.5), 0.5, epsilon = 1e-6);
+        assert_relative_eq!(cubic_ease_in_out(1.0), 1.0, epsilon = 1e-6);
+        assert!(cubic_ease_in_out(0.25) < 0.25);
+        assert!(cubic_ease_in_out(0.75) > 0.75);
+
+        let mut scene = Scene::default();
+        scene.set_slide_count(3); // total_width = 3240, max_pan_x = 2160
+        let max_pan_x = scene.total_width() - scene.slide_width;
+        let vp_end = pan_view_proj_matrix(&scene, max_pan_x);
+        let tl = vp_end * Vec4::new(2160.0, 0.0, 0.0, 1.0);
+        let br = vp_end * Vec4::new(3240.0, 1350.0, 0.0, 1.0);
+        assert_relative_eq!(tl.x, -1.0, epsilon = 1e-4);
+        assert_relative_eq!(tl.y, 1.0, epsilon = 1e-4);
+        assert_relative_eq!(br.x, 1.0, epsilon = 1e-4);
+        assert_relative_eq!(br.y, -1.0, epsilon = 1e-4);
     }
 }
